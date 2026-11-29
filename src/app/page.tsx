@@ -1,69 +1,50 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+import { asc, eq } from "drizzle-orm";
+import { db, branches, promoBanners, menuItems } from "@/db";
+import { getCurrentWibHour, getTodayWibDateString } from "@/lib/format";
+import { CustomerPortal } from "@/components/customer/CustomerPortal";
 
-export default function Home() {
+export const dynamic = "force-dynamic";
+
+export default async function HomePage() {
+  const [activeBranches, activeBanners, allMenus] = await Promise.all([
+    db
+      .select()
+      .from(branches)
+      .where(eq(branches.isActive, true))
+      .orderBy(asc(branches.createdAt)),
+    db
+      .select()
+      .from(promoBanners)
+      .where(eq(promoBanners.isActive, true))
+      .orderBy(asc(promoBanners.sortOrder), asc(promoBanners.createdAt)),
+    db
+      .select()
+      .from(menuItems)
+      .orderBy(asc(menuItems.sortOrder), asc(menuItems.createdAt)),
+  ]);
+
+  const now = new Date();
+  const todayWib = getTodayWibDateString(now);
+  const currentWibHour = getCurrentWibHour(now);
+  const mainBranch = activeBranches[0];
+
+  // If today's bookable slots have already closed, pre-select tomorrow WIB for smooth UX
+  let defaultDate = todayWib;
+  if (
+    mainBranch &&
+    currentWibHour + 1 > mainBranch.closeHour - Math.max(1, mainBranch.minBookingHours)
+  ) {
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+    defaultDate = getTodayWibDateString(tomorrow);
+  }
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>
-            To get started, edit the{" "}
-            <code className={styles.code}>page.tsx</code> file.
-          </h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
-        </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
-        </div>
-      </main>
-    </div>
+    <CustomerPortal
+      initialBranches={activeBranches}
+      initialBanners={activeBanners}
+      initialMenuItems={allMenus}
+      todayWib={todayWib}
+      defaultDate={defaultDate}
+    />
   );
 }
