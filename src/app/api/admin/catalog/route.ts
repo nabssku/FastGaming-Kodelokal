@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { asc, eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, branches, roomCategories, roomModes, units } from "@/db";
@@ -65,14 +66,17 @@ export async function GET() {
       db.select().from(units).orderBy(asc(units.code)),
     ]);
 
-    return NextResponse.json({
-      branches: allBranches,
-      categories: allCategories.map((cat) => ({
-        ...cat,
-        modes: allModes.filter((m) => m.categoryId === cat.id),
-        units: allUnits.filter((u) => u.categoryId === cat.id),
-      })),
-    });
+    return NextResponse.json(
+      {
+        branches: allBranches,
+        categories: allCategories.map((cat) => ({
+          ...cat,
+          modes: allModes.filter((m) => m.categoryId === cat.id),
+          units: allUnits.filter((u) => u.categoryId === cat.id),
+        })),
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("GET /api/admin/catalog error:", error);
     return NextResponse.json(
@@ -119,6 +123,7 @@ export async function POST(request: Request) {
             isActive: data.isActive ?? true,
           })
           .returning();
+        revalidatePath("/");
         return NextResponse.json({ category: created }, { status: 201 });
       }
       if (data.action === "update" && data.id) {
@@ -138,6 +143,7 @@ export async function POST(request: Request) {
           })
           .where(eq(roomCategories.id, data.id))
           .returning();
+        revalidatePath("/");
         return NextResponse.json({ category: updated });
       }
       if (data.action === "delete" && data.id) {
@@ -145,6 +151,7 @@ export async function POST(request: Request) {
           .update(roomCategories)
           .set({ isActive: false, updatedAt: now })
           .where(eq(roomCategories.id, data.id));
+        revalidatePath("/");
         return NextResponse.json({ deleted: true });
       }
     }
@@ -169,6 +176,7 @@ export async function POST(request: Request) {
             isActive: data.isActive ?? true,
           })
           .returning();
+        revalidatePath("/");
         return NextResponse.json({ mode: created }, { status: 201 });
       }
       if (data.action === "update" && data.id) {
@@ -188,6 +196,7 @@ export async function POST(request: Request) {
           })
           .where(eq(roomModes.id, data.id))
           .returning();
+        revalidatePath("/");
         return NextResponse.json({ mode: updated });
       }
       if (data.action === "delete" && data.id) {
@@ -195,6 +204,7 @@ export async function POST(request: Request) {
           .update(roomModes)
           .set({ isActive: false, updatedAt: now })
           .where(eq(roomModes.id, data.id));
+        revalidatePath("/");
         return NextResponse.json({ deleted: true });
       }
     }
@@ -218,6 +228,7 @@ export async function POST(request: Request) {
             status: data.status ?? "ACTIVE",
           })
           .returning();
+        revalidatePath("/");
         return NextResponse.json({ unit: created }, { status: 201 });
       }
       if (data.action === "update" && data.id) {
@@ -232,6 +243,7 @@ export async function POST(request: Request) {
           })
           .where(eq(units.id, data.id))
           .returning();
+        revalidatePath("/");
         return NextResponse.json({ unit: updated });
       }
       if (data.action === "delete" && data.id) {
@@ -239,6 +251,7 @@ export async function POST(request: Request) {
           .update(units)
           .set({ status: "MAINTENANCE", updatedAt: now })
           .where(eq(units.id, data.id));
+        revalidatePath("/");
         return NextResponse.json({ deleted: true });
       }
     }

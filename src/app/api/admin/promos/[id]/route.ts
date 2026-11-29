@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, promotions } from "@/db";
@@ -134,6 +135,7 @@ export async function PATCH(
       .where(eq(promotions.id, id))
       .returning();
 
+    revalidatePath("/");
     return NextResponse.json({
       promo: {
         ...updated,
@@ -166,6 +168,7 @@ export async function DELETE(
 
     const { id } = await context.params;
     await db.delete(promotions).where(eq(promotions.id, id));
+    revalidatePath("/");
     return NextResponse.json({ deleted: true });
   } catch (error) {
     console.error("DELETE /api/admin/promos/[id] error:", error);

@@ -129,6 +129,7 @@ export function CustomerPortal({
   return (
     <div className={styles.shell}>
       <TopBar
+        logoUrl={mainBranch?.logoUrl}
         activeOrdersCount={activeOrdersCount}
         onOpenOrders={() => {
           setOrdersOpen(true);

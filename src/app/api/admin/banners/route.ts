@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { asc } from "drizzle-orm";
 import { z } from "zod";
 import { db, promoBanners } from "@/db";
@@ -24,7 +25,10 @@ export async function GET() {
     .from(promoBanners)
     .orderBy(asc(promoBanners.sortOrder), asc(promoBanners.createdAt));
 
-  return NextResponse.json({ banners });
+  return NextResponse.json(
+    { banners },
+    { headers: { "Cache-Control": "no-store, max-age=0" } }
+  );
 }
 
 export async function POST(request: Request) {
@@ -46,6 +50,7 @@ export async function POST(request: Request) {
       .values(parsed.data)
       .returning();
 
+    revalidatePath("/");
     return NextResponse.json({ banner: created }, { status: 201 });
   } catch (error) {
     console.error("POST /api/admin/banners error:", error);

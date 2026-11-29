@@ -4,7 +4,6 @@ import { useState } from "react";
 import { signIn, signOut, useSession } from "next-auth/react";
 import Link from "next/link";
 import {
-  Gamepad2,
   ClipboardList,
   Mail,
   Phone,
@@ -19,6 +18,7 @@ import {
 import styles from "./customer.module.css";
 
 interface TopBarProps {
+  logoUrl?: string;
   activeOrdersCount: number;
   onOpenOrders: () => void;
 }
@@ -30,9 +30,10 @@ function getInitials(name?: string | null): string {
   return `${parts[0][0] ?? ""}${parts[1][0] ?? ""}`.toUpperCase();
 }
 
-export function TopBar({ activeOrdersCount, onOpenOrders }: TopBarProps) {
+export function TopBar({ logoUrl, activeOrdersCount, onOpenOrders }: TopBarProps) {
   const { data: session, update } = useSession();
   const user = session?.user;
+  const resolvedLogoUrl = logoUrl || "/images/fast-gaming-logo.jpg";
 
   const [popoverOpen, setPopoverOpen] = useState(false);
   const [editingField, setEditingField] = useState<"name" | "phone" | null>(null);
@@ -108,12 +109,18 @@ export function TopBar({ activeOrdersCount, onOpenOrders }: TopBarProps) {
 
   return (
     <nav className={styles.topBar} aria-label="Navigasi utama">
-      <div className={styles.brandChip}>
-        <span className={styles.brandMark}>
-          <Gamepad2 size={16} />
+      <Link href="/" className={styles.brandChip} aria-label="Fast Gaming Malang">
+        <span className={styles.brandMark} style={{ padding: 0, overflow: "hidden" }}>
+          <img
+            src={resolvedLogoUrl}
+            alt="Logo Fast Gaming Malang"
+            width={30}
+            height={30}
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
         </span>
         <span className={styles.brandName}>FAST GAMING</span>
-      </div>
+      </Link>
 
       <div className={styles.topActions}>
         <button

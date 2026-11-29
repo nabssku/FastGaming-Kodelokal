@@ -62,16 +62,19 @@ export async function GET() {
         .orderBy(asc(roomModes.sortOrder)),
     ]);
 
-    return NextResponse.json({
-      branches: activeBranches,
-      banners,
-      menuItems: menus,
-      specialOffers: activeSpecialOffers,
-      categories: categories.map((cat) => ({
-        ...cat,
-        modes: modes.filter((m) => m.categoryId === cat.id),
-      })),
-    });
+    return NextResponse.json(
+      {
+        branches: activeBranches,
+        banners,
+        menuItems: menus,
+        specialOffers: activeSpecialOffers,
+        categories: categories.map((cat) => ({
+          ...cat,
+          modes: modes.filter((m) => m.categoryId === cat.id),
+        })),
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("GET /api/public/bootstrap error:", error);
     return NextResponse.json(

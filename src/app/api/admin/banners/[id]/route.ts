@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, promoBanners } from "@/db";
@@ -40,6 +41,7 @@ export async function PATCH(
     return NextResponse.json({ error: "Banner tidak ditemukan." }, { status: 404 });
   }
 
+  revalidatePath("/");
   return NextResponse.json({ banner: updated });
 }
 
@@ -52,5 +54,6 @@ export async function DELETE(
 
   const { id } = await context.params;
   await db.delete(promoBanners).where(eq(promoBanners.id, id));
+  revalidatePath("/");
   return NextResponse.json({ deleted: true });
 }

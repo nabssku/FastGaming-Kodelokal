@@ -99,6 +99,12 @@ export const branches = pgTable("branches", {
   closeHour: integer("close_hour").default(23).notNull(),
   minBookingHours: integer("min_booking_hours").default(1).notNull(),
   bookingRules: text("booking_rules").notNull(),
+  logoUrl: text("logo_url")
+    .default("/images/fast-gaming-logo.jpg")
+    .notNull(),
+  ogImageUrl: text("og_image_url")
+    .default("/images/og-fast-gaming.jpg")
+    .notNull(),
   qrisImageUrl: text("qris_image_url")
     .default("/images/qris-fast-gaming.svg")
     .notNull(),

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, menuItems } from "@/db";
@@ -42,6 +43,7 @@ export async function PATCH(
       return NextResponse.json({ error: "Menu tidak ditemukan." }, { status: 404 });
     }
 
+    revalidatePath("/");
     return NextResponse.json({ menuItem: updated });
   } catch (error) {
     console.error("PATCH /api/admin/menu/[id] error:", error);
@@ -61,5 +63,6 @@ export async function DELETE(
 
   const { id } = await context.params;
   await db.delete(menuItems).where(eq(menuItems.id, id));
+  revalidatePath("/");
   return NextResponse.json({ deleted: true });
 }

@@ -89,6 +89,8 @@ async function seed() {
         closeHour: 23,
         minBookingHours: 1,
         bookingRules: DEFAULT_BOOKING_RULES,
+        logoUrl: "/images/fast-gaming-logo.jpg",
+        ogImageUrl: "/images/og-fast-gaming.jpg",
         qrisImageUrl: "/images/qris-fast-gaming.svg",
         qrisMerchantName: "FAST GAMING MALANG",
         isActive: true,

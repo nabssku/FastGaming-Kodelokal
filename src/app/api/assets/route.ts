@@ -3,8 +3,8 @@ import { db, uploadedAssets } from "@/db";
 import { getActiveSessionUser } from "@/lib/auth-guards";
 import { uploadBufferToCloudinary } from "@/lib/cloudinary";
 
-const ADMIN_PURPOSES = new Set(["QRIS_STATIC", "BANNER", "MENU"]);
-const IMAGE_ONLY_PURPOSES = new Set(["QRIS_STATIC", "BANNER", "MENU"]);
+const ADMIN_PURPOSES = new Set(["QRIS_STATIC", "LOGO", "OG_IMAGE", "BANNER", "MENU"]);
+const IMAGE_ONLY_PURPOSES = new Set(["QRIS_STATIC", "LOGO", "OG_IMAGE", "BANNER", "MENU"]);
 
 const IMAGE_MIMES = new Set([
   "image/jpeg",

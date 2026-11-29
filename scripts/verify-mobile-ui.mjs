@@ -52,10 +52,16 @@ async function runViewportAudit(browser, viewport, tag) {
   const consoleErrors = [];
   page.on("pageerror", (err) => consoleErrors.push(err.message));
 
-  // Step 1: Home / Branch & Date
+  // Step 1: Home / Branch & Date + TopBar Brand Logo check
   await page.goto(BASE, { waitUntil: "networkidle" });
   await assertNoHorizontalOverflow(page, `${tag}:step1`);
   await assertNoPairOverlap(page, "#btn-open-orders", "h1", `${tag}:topbar-vs-title`);
+  const topLogoCheck = await page.evaluate(() => {
+    const img = document.querySelector('img[alt="Logo Fast Gaming Malang"]');
+    return img ? { src: img.getAttribute("src") || "", ok: img.complete && img.naturalWidth > 0 } : null;
+  });
+  assert.ok(topLogoCheck && topLogoCheck.ok, `[${tag}] TopBar Logo must load cleanly`);
+  assert.ok(topLogoCheck.src.includes("FastGaming_Logo"), `[${tag}] TopBar Logo should use uploaded Cloudinary Logo`);
 
   if (tag === "mobile_360" || tag === "desktop") {
     await page.screenshot({
@@ -127,11 +133,21 @@ async function runViewportAudit(browser, viewport, tag) {
     });
   }
 
-  // Step 4: Data, Special Offer & Promo Code (FASTVIP10) + Payment
+  // Step 4: Data, Special Offer & Promo Code (FASTVIP10) + Payment (check live Cloudinary QRIS!)
   await page.click("#btn-step3-next");
   await page.waitForSelector("#promo-code-input");
   await page.waitForTimeout(400);
   await assertNoHorizontalOverflow(page, `${tag}:step4-initial`);
+
+  // Verify Step 4 renders the user's real Cloudinary QRIS, not fallback SVG
+  const step4QrisSrc = await page.evaluate(() => {
+    const img = document.querySelector('img[alt^="QRIS "]');
+    return img ? img.getAttribute("src") || "" : "";
+  });
+  assert.ok(
+    step4QrisSrc.includes("res.cloudinary.com/p46mejjn/"),
+    `[${tag}] Step 4 QRIS must render uploaded Cloudinary QRIS, got: ${step4QrisSrc}`
+  );
 
   // Apply FASTVIP10 promo code
   await page.fill("#promo-code-input", "FASTVIP10");
@@ -199,6 +215,46 @@ async function runViewportAudit(browser, viewport, tag) {
     await page.screenshot({
       path: path.join(ARTIFACT_DIR, `verify_${tag}_admin_promos.png`),
       fullPage: false,
+    });
+  }
+
+  // Switch to Pengaturan (SETTINGS) tab & verify real Cloudinary Logo, SMO Card & QRIS!
+  if (viewport.width >= 1024) {
+    await page.click("#admin-nav-settings");
+  } else {
+    await page.locator('header button:has-text("Pengaturan")').click();
+  }
+  await page.waitForSelector("#input-upload-qris", { state: "attached", timeout: 10000 });
+  await page.waitForTimeout(400);
+  await assertNoHorizontalOverflow(page, `${tag}:admin-settings`);
+
+  const settingsMedia = await page.evaluate(() => {
+    const logoImg = document.querySelector('img[alt="Logo Fast Gaming"]');
+    const ogImg = document.querySelector('img[alt="Preview Share Media Sosial (SMO)"]');
+    const qrisImg = document.querySelector('img[alt^="QRIS Statis"]');
+    return {
+      logoSrc: logoImg?.getAttribute("src") || "",
+      ogSrc: ogImg?.getAttribute("src") || "",
+      qrisSrc: qrisImg?.getAttribute("src") || "",
+    };
+  });
+  assert.ok(
+    settingsMedia.logoSrc.includes("res.cloudinary.com/p46mejjn/"),
+    `[${tag}] Admin Settings Logo must display Cloudinary Logo, got ${settingsMedia.logoSrc}`
+  );
+  assert.ok(
+    settingsMedia.ogSrc.includes("res.cloudinary.com/p46mejjn/"),
+    `[${tag}] Admin Settings SMO card must display Cloudinary SMO card, got ${settingsMedia.ogSrc}`
+  );
+  assert.ok(
+    settingsMedia.qrisSrc.includes("res.cloudinary.com/p46mejjn/"),
+    `[${tag}] Admin Settings QRIS must display real uploaded Cloudinary QRIS (NOT fallback SVG!), got ${settingsMedia.qrisSrc}`
+  );
+
+  if (tag === "mobile_360" || tag === "desktop") {
+    await page.screenshot({
+      path: path.join(ARTIFACT_DIR, `verify_${tag}_admin_settings.png`),
+      fullPage: true,
     });
   }
 

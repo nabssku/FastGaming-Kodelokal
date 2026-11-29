@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Gamepad2, Lock, Mail, Loader2, ArrowLeft } from "lucide-react";
+import { Lock, Mail, Loader2, ArrowLeft } from "lucide-react";
 import adminStyles from "@/components/admin/admin.module.css";
 import styles from "@/components/customer/customer.module.css";
 
@@ -14,6 +14,26 @@ export default function AdminLoginPage() {
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState("/images/fast-gaming-logo.jpg");
+
+  useEffect(() => {
+    let active = true;
+    const loadLogo = async () => {
+      try {
+        const res = await fetch("/api/public/bootstrap", { cache: "no-store" });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        const liveLogo = data?.branches?.[0]?.logoUrl;
+        if (liveLogo && active) setLogoUrl(liveLogo);
+      } catch {
+        // fallback to local logo
+      }
+    };
+    void loadLogo();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,21 +63,21 @@ export default function AdminLoginPage() {
   return (
     <main className={adminStyles.loginShell}>
       <div className={`${adminStyles.loginCard} animate-fade-in`}>
-        <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
-          <span
+        <div style={{ textAlign: "center", display: "flex", flexDirection: "column", alignItems: "center", gap: 10 }}>
+          <img
+            src={logoUrl}
+            alt="Logo Fast Gaming Malang"
+            width={68}
+            height={68}
             style={{
-              width: 48,
-              height: 48,
-              borderRadius: 14,
-              background: "linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%)",
-              display: "grid",
-              placeItems: "center",
-              color: "#ffffff",
-              boxShadow: "0 10px 26px rgba(37, 99, 235, 0.45)",
+              width: 68,
+              height: 68,
+              borderRadius: 18,
+              objectFit: "cover",
+              border: "2px solid rgba(56, 189, 248, 0.45)",
+              boxShadow: "0 10px 28px rgba(14, 165, 233, 0.35)",
             }}
-          >
-            <Gamepad2 size={24} />
-          </span>
+          />
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>
             Portal Pengelola Fast Gaming
           </h1>

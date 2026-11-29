@@ -620,7 +620,7 @@ export function MenuPanel({
   );
 }
 
-/* 4. Banners & Branch Settings (including Static QRIS & Booking Rules) */
+/* 4. Banners & Branch Settings (including Logo, SMO Card, Static QRIS & Booking Rules) */
 export function BannersAndSettingsPanel({
   branch,
   banners,
@@ -630,17 +630,61 @@ export function BannersAndSettingsPanel({
   banners: PromoBannerDTO[];
   onRefresh: () => Promise<void>;
 }) {
-  const [name, setName] = useState(branch?.name || "");
-  const [address, setAddress] = useState(branch?.address || "");
-  const [phone, setPhone] = useState(branch?.phone || "");
-  const [instagramHandle, setInstagramHandle] = useState(branch?.instagramHandle || "@fast_gaming.mlg");
-  const [tiktokHandle, setTiktokHandle] = useState(branch?.tiktokHandle || "@fast_gaming.mlg");
-  const [openHour, setOpenHour] = useState(String(branch?.openHour ?? 10));
-  const [closeHour, setCloseHour] = useState(String(branch?.closeHour ?? 23));
-  const [minBookingHours, setMinBookingHours] = useState(String(branch?.minBookingHours ?? 1));
-  const [bookingRules, setBookingRules] = useState(branch?.bookingRules || "");
-  const [qrisImageUrl, setQrisImageUrl] = useState(branch?.qrisImageUrl || "/images/qris-fast-gaming.svg");
-  const [qrisMerchantName, setQrisMerchantName] = useState(branch?.qrisMerchantName || "FAST GAMING MALANG");
+  if (!branch) {
+    return (
+      <div className={adminStyles.panel}>
+        <div className={styles.emptySlotBox}>
+          Memuat pengaturan cabang, logo, dan QRIS terbaru dari server...
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <BannersAndSettingsForm
+      branch={branch}
+      banners={banners}
+      onRefresh={onRefresh}
+    />
+  );
+}
+
+function BannersAndSettingsForm({
+  branch,
+  banners,
+  onRefresh,
+}: {
+  branch: BranchDTO;
+  banners: PromoBannerDTO[];
+  onRefresh: () => Promise<void>;
+}) {
+  const [name, setName] = useState(branch.name);
+  const [address, setAddress] = useState(branch.address);
+  const [phone, setPhone] = useState(branch.phone);
+  const [instagramHandle, setInstagramHandle] = useState(
+    branch.instagramHandle || "@fast_gaming.mlg"
+  );
+  const [tiktokHandle, setTiktokHandle] = useState(
+    branch.tiktokHandle || "@fast_gaming.mlg"
+  );
+  const [openHour, setOpenHour] = useState(String(branch.openHour));
+  const [closeHour, setCloseHour] = useState(String(branch.closeHour));
+  const [minBookingHours, setMinBookingHours] = useState(
+    String(branch.minBookingHours)
+  );
+  const [bookingRules, setBookingRules] = useState(branch.bookingRules);
+  const [logoUrl, setLogoUrl] = useState(
+    branch.logoUrl || "/images/fast-gaming-logo.jpg"
+  );
+  const [ogImageUrl, setOgImageUrl] = useState(
+    branch.ogImageUrl || "/images/og-fast-gaming.jpg"
+  );
+  const [qrisImageUrl, setQrisImageUrl] = useState(
+    branch.qrisImageUrl || "/images/qris-fast-gaming.svg"
+  );
+  const [qrisMerchantName, setQrisMerchantName] = useState(
+    branch.qrisMerchantName || "FAST GAMING MALANG"
+  );
 
   const [bTitle, setBTitle] = useState("");
   const [bSub, setBSub] = useState("");
@@ -648,32 +692,112 @@ export function BannersAndSettingsPanel({
   const [bImg, setBImg] = useState("/images/banner-vip-room.jpg");
 
   const [saving, setSaving] = useState(false);
-  const [savedToast, setSavedToast] = useState(false);
+  const [uploadingPurpose, setUploadingPurpose] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const uploadAsset = async (
+  const uploadAndPersistBrandAsset = async (
     file: File | undefined,
-    purpose: "QRIS_STATIC" | "BANNER",
-    onDone: (url: string) => void
+    purpose: "QRIS_STATIC" | "LOGO" | "OG_IMAGE"
   ) => {
     if (!file) return;
-    setSaving(true);
+    setUploadingPurpose(purpose);
+    setFeedbackMsg(null);
+    setErrorMsg(null);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("purpose", purpose);
-      const res = await fetch("/api/assets", { method: "POST", body: form });
-      const data = await res.json();
-      if (res.ok) onDone(data.url);
+      const uploadRes = await fetch("/api/assets", {
+        method: "POST",
+        body: form,
+      });
+      const uploadData = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok || !uploadData.url) {
+        setErrorMsg(
+          uploadData.error ||
+            "Gagal mengunggah gambar ke Cloudinary. Periksa format & ukuran file (maks 5MB)."
+        );
+        return;
+      }
+
+      const uploadedUrl = String(uploadData.url);
+      const fieldPayload =
+        purpose === "QRIS_STATIC"
+          ? { qrisImageUrl: uploadedUrl }
+          : purpose === "LOGO"
+          ? { logoUrl: uploadedUrl }
+          : { ogImageUrl: uploadedUrl };
+
+      const saveRes = await fetch("/api/admin/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: branch.id,
+          ...fieldPayload,
+        }),
+      });
+      const saveData = await saveRes.json().catch(() => ({}));
+      if (!saveRes.ok) {
+        setErrorMsg(
+          saveData.error ||
+            "Gambar berhasil diunggah, tetapi gagal menyimpannya ke database cabang."
+        );
+        return;
+      }
+
+      if (purpose === "QRIS_STATIC") {
+        setQrisImageUrl(uploadedUrl);
+        setFeedbackMsg(
+          "Gambar QRIS berhasil diunggah ke Cloudinary dan langsung diterapkan ke halaman pelanggan!"
+        );
+      } else if (purpose === "LOGO") {
+        setLogoUrl(uploadedUrl);
+        setFeedbackMsg(
+          "Logo brand berhasil diunggah ke Cloudinary dan langsung diterapkan di seluruh aplikasi!"
+        );
+      } else {
+        setOgImageUrl(uploadedUrl);
+        setFeedbackMsg(
+          "Gambar SMO / Share Preview (OpenGraph) berhasil diunggah ke Cloudinary dan langsung aktif!"
+        );
+      }
+      await onRefresh();
+    } catch {
+      setErrorMsg("Terjadi kesalahan jaringan saat mengunggah gambar.");
     } finally {
-      setSaving(false);
+      setUploadingPurpose(null);
+    }
+  };
+
+  const uploadBannerAsset = async (file: File | undefined) => {
+    if (!file) return;
+    setUploadingPurpose("BANNER");
+    setErrorMsg(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      form.append("purpose", "BANNER");
+      const res = await fetch("/api/assets", { method: "POST", body: form });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.url) {
+        setErrorMsg(data.error || "Gagal mengunggah gambar banner.");
+        return;
+      }
+      setBImg(data.url);
+      setFeedbackMsg("Foto banner siap! Klik 'Tambah Banner' untuk menerbitkan.");
+    } catch {
+      setErrorMsg("Terjadi kesalahan jaringan saat mengunggah banner.");
+    } finally {
+      setUploadingPurpose(null);
     }
   };
 
   const saveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!branch) return;
     setSaving(true);
-    setSavedToast(false);
+    setFeedbackMsg(null);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/admin/settings", {
         method: "PATCH",
@@ -689,14 +813,21 @@ export function BannersAndSettingsPanel({
           closeHour: Number.parseInt(closeHour, 10),
           minBookingHours: Number.parseInt(minBookingHours, 10),
           bookingRules,
+          logoUrl,
+          ogImageUrl,
           qrisImageUrl,
           qrisMerchantName,
         }),
       });
-      if (res.ok) {
-        setSavedToast(true);
-        await onRefresh();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(data.error || "Gagal menyimpan pengaturan cabang.");
+        return;
       }
+      setFeedbackMsg("Semua pengaturan cabang berhasil disimpan!");
+      await onRefresh();
+    } catch {
+      setErrorMsg("Terjadi kesalahan jaringan saat menyimpan pengaturan.");
     } finally {
       setSaving(false);
     }
@@ -706,6 +837,7 @@ export function BannersAndSettingsPanel({
     e.preventDefault();
     if (!bTitle.trim()) return;
     setSaving(true);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/admin/banners", {
         method: "POST",
@@ -720,7 +852,11 @@ export function BannersAndSettingsPanel({
       if (res.ok) {
         setBTitle("");
         setBSub("");
+        setFeedbackMsg("Banner promo baru berhasil ditambahkan.");
         await onRefresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || "Gagal menambahkan banner.");
       }
     } finally {
       setSaving(false);
@@ -732,51 +868,116 @@ export function BannersAndSettingsPanel({
     await onRefresh();
   };
 
+  const isCloudinaryQris = qrisImageUrl.startsWith("https://res.cloudinary.com/");
+  const isCloudinaryLogo = logoUrl.startsWith("https://res.cloudinary.com/");
+  const isCloudinaryOg = ogImageUrl.startsWith("https://res.cloudinary.com/");
+
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <form onSubmit={saveSettings} className={adminStyles.panel}>
-        <h2 className={adminStyles.pageHeading}>Pengaturan Cabang, Aturan &amp; QRIS Statis</h2>
+        <div>
+          <h2 className={adminStyles.pageHeading}>
+            Pengaturan Cabang, Logo, SEO/SMO &amp; QRIS Statis
+          </h2>
+          <p className={adminStyles.pageSub}>
+            Upload Logo, gambar Share Preview (SMO), dan QRIS Statis langsung tersimpan otomatis ke Cloudinary &amp; database
+          </p>
+        </div>
+
+        {errorMsg && (
+          <div className={styles.warningBanner} role="alert">
+            {errorMsg}
+          </div>
+        )}
+
+        {feedbackMsg && (
+          <div
+            className={styles.badgeGreen}
+            style={{ alignSelf: "flex-start", padding: "8px 12px", fontSize: 12.5 }}
+          >
+            <CheckCircle2 size={15} /> {feedbackMsg}
+          </div>
+        )}
 
         <div className={adminStyles.twoCol}>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Nama Cabang</label>
-            <input className={styles.input} value={name} onChange={(e) => setName(e.target.value)} />
+            <input
+              className={styles.input}
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+            />
           </div>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Nomor WhatsApp Kasir</label>
-            <input className={styles.input} value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input
+              className={styles.input}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
           </div>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Instagram Bisnis</label>
-            <input className={styles.input} value={instagramHandle} onChange={(e) => setInstagramHandle(e.target.value)} />
+            <input
+              className={styles.input}
+              value={instagramHandle}
+              onChange={(e) => setInstagramHandle(e.target.value)}
+            />
           </div>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>TikTok Bisnis</label>
-            <input className={styles.input} value={tiktokHandle} onChange={(e) => setTiktokHandle(e.target.value)} />
+            <input
+              className={styles.input}
+              value={tiktokHandle}
+              onChange={(e) => setTiktokHandle(e.target.value)}
+            />
           </div>
         </div>
 
         <div className={styles.fieldGroup}>
           <label className={styles.fieldLabel}>Alamat Lengkap</label>
-          <input className={styles.input} value={address} onChange={(e) => setAddress(e.target.value)} />
+          <input
+            className={styles.input}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
         </div>
 
         <div className={adminStyles.twoCol}>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Jam Buka (0–22)</label>
-            <input type="number" className={styles.input} value={openHour} onChange={(e) => setOpenHour(e.target.value)} />
+            <input
+              type="number"
+              className={styles.input}
+              value={openHour}
+              onChange={(e) => setOpenHour(e.target.value)}
+            />
           </div>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Jam Tutup (1–24)</label>
-            <input type="number" className={styles.input} value={closeHour} onChange={(e) => setCloseHour(e.target.value)} />
+            <input
+              type="number"
+              className={styles.input}
+              value={closeHour}
+              onChange={(e) => setCloseHour(e.target.value)}
+            />
           </div>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Minimal Durasi Booking (Jam)</label>
-            <input type="number" className={styles.input} value={minBookingHours} onChange={(e) => setMinBookingHours(e.target.value)} />
+            <input
+              type="number"
+              className={styles.input}
+              value={minBookingHours}
+              onChange={(e) => setMinBookingHours(e.target.value)}
+            />
           </div>
           <div className={styles.fieldGroup}>
             <label className={styles.fieldLabel}>Nama Merchant QRIS</label>
-            <input className={styles.input} value={qrisMerchantName} onChange={(e) => setQrisMerchantName(e.target.value)} />
+            <input
+              className={styles.input}
+              value={qrisMerchantName}
+              onChange={(e) => setQrisMerchantName(e.target.value)}
+            />
           </div>
         </div>
 
@@ -790,43 +991,208 @@ export function BannersAndSettingsPanel({
           />
         </div>
 
-        <div className={styles.qrisBox}>
-          <span className={styles.fieldLabel}>Gambar QRIS Statis Aktif</span>
-          <img src={qrisImageUrl} alt="QRIS Statis" className={styles.qrisImage} />
-          <label className={styles.btnSecondary} style={{ maxWidth: 260, cursor: "pointer" }}>
-            <Upload size={15} /> Ganti Gambar QRIS Asli
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-              onChange={(e) =>
-                uploadAsset(e.target.files?.[0], "QRIS_STATIC", setQrisImageUrl)
-              }
+        {/* Brand Identity & SMO Media Cards */}
+        <div className={adminStyles.twoCol}>
+          <div className={styles.qrisBox}>
+            <span className={styles.fieldLabel}>Logo Brand Resmi</span>
+            <img
+              src={logoUrl}
+              alt="Logo Fast Gaming"
+              style={{
+                width: 112,
+                height: 112,
+                objectFit: "cover",
+                borderRadius: 20,
+                border: "2px solid rgba(56, 189, 248, 0.4)",
+                boxShadow: "0 10px 26px rgba(14, 165, 233, 0.22)",
+              }}
             />
-          </label>
+            <span
+              className={isCloudinaryLogo ? styles.badgeGreen : styles.badgeAmber}
+              style={{ fontSize: 11 }}
+            >
+              {isCloudinaryLogo ? "Aktif di Cloudinary" : "Logo Bawaan Lokal"}
+            </span>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 12,
+                color: "var(--text-secondary)",
+                textAlign: "center",
+              }}
+            >
+              Tampil di header pelanggan, dashboard admin, login, &amp; metadata JSON-LD Google.
+            </p>
+            <label
+              className={styles.btnSecondary}
+              style={{ maxWidth: 260, cursor: "pointer" }}
+            >
+              {uploadingPurpose === "LOGO" ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Upload size={15} />
+              )}
+              {uploadingPurpose === "LOGO" ? "Mengunggah Logo..." : "Upload / Ganti Logo"}
+              <input
+                id="input-upload-logo"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                disabled={uploadingPurpose !== null}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  void uploadAndPersistBrandAsset(file, "LOGO");
+                }}
+              />
+            </label>
+          </div>
+
+          <div className={styles.qrisBox}>
+            <span className={styles.fieldLabel}>
+              Gambar SMO / Share Link (1200×630)
+            </span>
+            <img
+              src={ogImageUrl}
+              alt="Preview Share Media Sosial (SMO)"
+              style={{
+                width: "100%",
+                maxWidth: 280,
+                aspectRatio: "1200 / 630",
+                objectFit: "cover",
+                borderRadius: 12,
+                border: "1px solid var(--border-medium)",
+              }}
+            />
+            <span
+              className={isCloudinaryOg ? styles.badgeGreen : styles.badgeAmber}
+              style={{ fontSize: 11 }}
+            >
+              {isCloudinaryOg ? "Aktif di Cloudinary" : "SMO Card Lokal"}
+            </span>
+            <p
+              style={{
+                margin: 0,
+                fontSize: 12,
+                color: "var(--text-secondary)",
+                textAlign: "center",
+              }}
+            >
+              Tampil saat link dibagikan di WhatsApp, Instagram, X/Twitter, &amp; Facebook.
+            </p>
+            <label
+              className={styles.btnSecondary}
+              style={{ maxWidth: 260, cursor: "pointer" }}
+            >
+              {uploadingPurpose === "OG_IMAGE" ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Upload size={15} />
+              )}
+              {uploadingPurpose === "OG_IMAGE"
+                ? "Mengunggah SMO..."
+                : "Upload Gambar SMO"}
+              <input
+                id="input-upload-og"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                disabled={uploadingPurpose !== null}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  void uploadAndPersistBrandAsset(file, "OG_IMAGE");
+                }}
+              />
+            </label>
+          </div>
         </div>
 
-        {savedToast && (
-          <div className={styles.badgeGreen} style={{ alignSelf: "flex-start" }}>
-            <CheckCircle2 size={14} /> Pengaturan cabang berhasil disimpan!
+        {/* Active Static QRIS Card */}
+        <div className={styles.qrisBox}>
+          <span className={styles.fieldLabel}>Gambar QRIS Statis Aktif</span>
+          <img
+            src={qrisImageUrl}
+            alt={`QRIS Statis ${qrisMerchantName}`}
+            className={styles.qrisImage}
+          />
+          <span
+            className={isCloudinaryQris ? styles.badgeGreen : styles.badgeAmber}
+            style={{ fontSize: 11.5 }}
+          >
+            {isCloudinaryQris
+              ? "QRIS Asli Tersimpan di Cloudinary"
+              : "Masih Menggunakan Placeholder Default"}
+          </span>
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              justifyContent: "center",
+              gap: 8,
+            }}
+          >
+            <label
+              className={styles.btnSecondary}
+              style={{ maxWidth: 260, cursor: "pointer" }}
+            >
+              {uploadingPurpose === "QRIS_STATIC" ? (
+                <Loader2 size={15} className="animate-spin" />
+              ) : (
+                <Upload size={15} />
+              )}
+              {uploadingPurpose === "QRIS_STATIC"
+                ? "Mengunggah QRIS..."
+                : "Ganti Gambar QRIS Asli"}
+              <input
+                id="input-upload-qris"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                disabled={uploadingPurpose !== null}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  void uploadAndPersistBrandAsset(file, "QRIS_STATIC");
+                }}
+              />
+            </label>
+            <a
+              href={qrisImageUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={styles.btnSecondary}
+              style={{ width: "auto", padding: "0 16px" }}
+            >
+              Lihat Full Size
+            </a>
           </div>
-        )}
+        </div>
 
         <button
           type="submit"
           className={styles.btnPrimary}
           style={{ maxWidth: 260 }}
-          disabled={saving}
+          disabled={saving || uploadingPurpose !== null}
         >
-          {saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
+          {saving ? (
+            <Loader2 size={15} className="animate-spin" />
+          ) : (
+            <Save size={15} />
+          )}
           Simpan Pengaturan
         </button>
       </form>
 
       {/* Carousel Banners CRUD */}
       <div className={adminStyles.panel}>
-        <strong style={{ fontSize: 16 }}>Banner Promo Carousel (Halaman Utama)</strong>
-        <form onSubmit={addBanner} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+        <strong style={{ fontSize: 16 }}>
+          Banner Promo Carousel (Halaman Utama)
+        </strong>
+        <form
+          onSubmit={addBanner}
+          style={{ display: "flex", flexDirection: "column", gap: 10 }}
+        >
           <div className={adminStyles.twoCol}>
             <input
               className={styles.input}
@@ -849,20 +1215,28 @@ export function BannersAndSettingsPanel({
           />
           <div className={adminStyles.actionRow}>
             <label className={adminStyles.btnSm} style={{ cursor: "pointer" }}>
-              <Upload size={14} /> Upload Gambar Banner
+              {uploadingPurpose === "BANNER" ? (
+                <Loader2 size={14} className="animate-spin" />
+              ) : (
+                <Upload size={14} />
+              )}
+              Upload Gambar Banner
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
                 hidden
-                onChange={(e) =>
-                  uploadAsset(e.target.files?.[0], "BANNER", setBImg)
-                }
+                disabled={uploadingPurpose !== null}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  void uploadBannerAsset(file);
+                }}
               />
             </label>
             <button
               type="submit"
               className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
-              disabled={saving}
+              disabled={saving || uploadingPurpose !== null}
             >
               <Plus size={14} /> Tambah Banner
             </button>
@@ -875,12 +1249,19 @@ export function BannersAndSettingsPanel({
               <img
                 src={b.imageUrl}
                 alt={b.title}
-                style={{ width: "100%", height: 110, objectFit: "cover", borderRadius: 10 }}
+                style={{
+                  width: "100%",
+                  height: 110,
+                  objectFit: "cover",
+                  borderRadius: 10,
+                }}
               />
               <div>
                 <span className={styles.badgeBlue}>{b.badgeText}</span>
                 <div style={{ fontWeight: 700, marginTop: 4 }}>{b.title}</div>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>{b.subtitle}</div>
+                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                  {b.subtitle}
+                </div>
               </div>
               <button
                 type="button"

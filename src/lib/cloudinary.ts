@@ -34,6 +34,8 @@ const FOLDER_BY_PURPOSE: Record<string, string> = {
   PAYMENT_PROOF: "fast-gaming/payment-proofs",
   PROMO_PROOF: "fast-gaming/promo-proofs",
   QRIS_STATIC: "fast-gaming/qris",
+  LOGO: "fast-gaming/logo",
+  OG_IMAGE: "fast-gaming/seo",
   BANNER: "fast-gaming/banners",
   MENU: "fast-gaming/menu",
   VIDEO: "fast-gaming/videos",

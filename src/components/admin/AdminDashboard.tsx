@@ -122,15 +122,16 @@ export function AdminDashboard({ adminName, adminEmail }: AdminDashboardProps) {
   const loadAll = useCallback(async () => {
     setLoading(true);
     try {
+      const noStore: RequestInit = { cache: "no-store" };
       const [ovRes, bkRes, foRes, catRes, prRes, mnRes, bnRes] =
         await Promise.all([
-          fetch("/api/admin/overview"),
-          fetch("/api/admin/bookings"),
-          fetch("/api/admin/food-orders"),
-          fetch("/api/admin/catalog"),
-          fetch("/api/admin/promos"),
-          fetch("/api/admin/menu"),
-          fetch("/api/admin/banners"),
+          fetch("/api/admin/overview", noStore),
+          fetch("/api/admin/bookings", noStore),
+          fetch("/api/admin/food-orders", noStore),
+          fetch("/api/admin/catalog", noStore),
+          fetch("/api/admin/promos", noStore),
+          fetch("/api/admin/menu", noStore),
+          fetch("/api/admin/banners", noStore),
         ]);
 
       if (ovRes.ok) setOverview(await ovRes.json());
@@ -168,15 +169,16 @@ export function AdminDashboard({ adminName, adminEmail }: AdminDashboardProps) {
     let active = true;
     const init = async () => {
       try {
+        const noStore: RequestInit = { cache: "no-store" };
         const [ovRes, bkRes, foRes, catRes, prRes, mnRes, bnRes] =
           await Promise.all([
-            fetch("/api/admin/overview"),
-            fetch("/api/admin/bookings"),
-            fetch("/api/admin/food-orders"),
-            fetch("/api/admin/catalog"),
-            fetch("/api/admin/promos"),
-            fetch("/api/admin/menu"),
-            fetch("/api/admin/banners"),
+            fetch("/api/admin/overview", noStore),
+            fetch("/api/admin/bookings", noStore),
+            fetch("/api/admin/food-orders", noStore),
+            fetch("/api/admin/catalog", noStore),
+            fetch("/api/admin/promos", noStore),
+            fetch("/api/admin/menu", noStore),
+            fetch("/api/admin/banners", noStore),
           ]);
         if (!active) return;
         if (ovRes.ok) setOverview(await ovRes.json());
@@ -215,6 +217,9 @@ export function AdminDashboard({ adminName, adminEmail }: AdminDashboardProps) {
     };
   }, []);
 
+  const activeBranch = branches[0];
+  const brandLogoUrl = activeBranch?.logoUrl || "/images/fast-gaming-logo.jpg";
+
   const pendingAttentionCount =
     (overview?.kpi.pendingPaymentVerifications ?? 0) +
     (overview?.kpi.pendingPromoReviews ?? 0);
@@ -222,8 +227,15 @@ export function AdminDashboard({ adminName, adminEmail }: AdminDashboardProps) {
   const renderSidebarContent = () => (
     <>
       <div style={{ display: "flex", alignItems: "center", gap: 10, padding: "4px 6px" }}>
-        <span className={styles.brandMark} style={{ width: 34, height: 34 }}>
-          <Gamepad2 size={18} />
+        <span
+          className={styles.brandMark}
+          style={{ width: 38, height: 38, padding: 0, overflow: "hidden" }}
+        >
+          <img
+            src={brandLogoUrl}
+            alt="Logo Fast Gaming"
+            style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+          />
         </span>
         <div style={{ minWidth: 0 }}>
           <div style={{ fontSize: 14, fontWeight: 800 }}>FAST GAMING</div>
@@ -293,17 +305,38 @@ export function AdminDashboard({ adminName, adminEmail }: AdminDashboardProps) {
       {/* Mobile Sticky Header + Horizontal Quick Tabs */}
       <header className={adminStyles.mobileHeader}>
         <div className={adminStyles.mobileHeaderTop}>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
             <button
               type="button"
               className={styles.iconBtn}
-              style={{ width: 36, height: 36 }}
+              style={{ width: 36, height: 36, flexShrink: 0 }}
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Buka menu navigasi admin"
             >
               <Menu size={18} />
             </button>
-            <strong style={{ fontSize: 14.5 }}>Admin Fast Gaming</strong>
+            <img
+              src={brandLogoUrl}
+              alt="Logo Fast Gaming"
+              style={{
+                width: 28,
+                height: 28,
+                borderRadius: 8,
+                objectFit: "cover",
+                flexShrink: 0,
+                border: "1px solid rgba(56, 189, 248, 0.35)",
+              }}
+            />
+            <strong
+              style={{
+                fontSize: 14.5,
+                whiteSpace: "nowrap",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+              }}
+            >
+              Admin Fast Gaming
+            </strong>
           </div>
           <div style={{ display: "flex", gap: 6 }}>
             <button
@@ -546,7 +579,12 @@ export function AdminDashboard({ adminName, adminEmail }: AdminDashboardProps) {
 
         {activeTab === "SETTINGS" && (
           <BannersAndSettingsPanel
-            branch={branches[0]}
+            key={
+              activeBranch
+                ? `${activeBranch.id}-${activeBranch.qrisImageUrl}-${activeBranch.logoUrl}-${activeBranch.ogImageUrl}`
+                : "branch-loading"
+            }
+            branch={activeBranch}
             banners={banners}
             onRefresh={loadAll}
           />

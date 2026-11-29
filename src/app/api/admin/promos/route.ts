@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { desc } from "drizzle-orm";
 import { z } from "zod";
 import { db, promotions } from "@/db";
@@ -39,12 +40,15 @@ export async function GET() {
       .orderBy(desc(promotions.createdAt));
 
     const now = new Date();
-    return NextResponse.json({
-      promos: list.map((p) => ({
-        ...p,
-        scheduleStatus: getPromoScheduleStatus(p, now),
-      })),
-    });
+    return NextResponse.json(
+      {
+        promos: list.map((p) => ({
+          ...p,
+          scheduleStatus: getPromoScheduleStatus(p, now),
+        })),
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("GET /api/admin/promos error:", error);
     return NextResponse.json(
@@ -132,6 +136,7 @@ export async function POST(request: Request) {
       })
       .returning();
 
+    revalidatePath("/");
     return NextResponse.json(
       {
         promo: {

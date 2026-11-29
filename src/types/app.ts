@@ -11,6 +11,8 @@ export interface BranchDTO {
   closeHour: number;
   minBookingHours: number;
   bookingRules: string;
+  logoUrl: string;
+  ogImageUrl: string;
   qrisImageUrl: string;
   qrisMerchantName: string;
   isActive: boolean;
