@@ -15,12 +15,14 @@ import {
 } from "lucide-react";
 import { formatIDR } from "@/lib/format";
 import type { PromotionDTO } from "@/types/app";
+import { CardGridSkeleton } from "./AdminSkeletons";
 import adminStyles from "./admin.module.css";
 import styles from "@/components/customer/customer.module.css";
 
 interface PromoManagerPanelProps {
   promos: PromotionDTO[];
   categories: Array<{ id: string; name: string }>;
+  isLoading?: boolean;
   onRefresh: () => Promise<void>;
 }
 
@@ -36,12 +38,15 @@ function toDatetimeLocal(iso: string): string {
 export function PromoManagerPanel({
   promos,
   categories,
+  isLoading = false,
   onRefresh,
 }: PromoManagerPanelProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [panelError, setPanelError] = useState<string | null>(null);
 
   const [type, setType] = useState<"SPECIAL_OFFER" | "PROMO_CODE">("SPECIAL_OFFER");
   const [code, setCode] = useState("");
@@ -185,18 +190,44 @@ export function PromoManagerPanel({
   };
 
   const toggleActive = async (p: PromotionDTO) => {
-    await fetch(`/api/admin/promos/${p.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !p.isActive }),
-    });
-    await onRefresh();
+    setBusyAction(`toggle:${p.id}`);
+    setPanelError(null);
+    try {
+      const res = await fetch(`/api/admin/promos/${p.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !p.isActive }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setPanelError(data.error || "Gagal mengubah status promo.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setPanelError("Terjadi kesalahan jaringan.");
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const handleDelete = async (p: PromotionDTO) => {
     if (!window.confirm(`Hapus promo "${p.title}"?`)) return;
-    await fetch(`/api/admin/promos/${p.id}`, { method: "DELETE" });
-    await onRefresh();
+    setBusyAction(`delete:${p.id}`);
+    setPanelError(null);
+    try {
+      const res = await fetch(`/api/admin/promos/${p.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setPanelError(data.error || "Gagal menghapus promo.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setPanelError("Terjadi kesalahan jaringan.");
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const renderStatusBadge = (status?: PromotionDTO["scheduleStatus"]) => {
@@ -227,13 +258,18 @@ export function PromoManagerPanel({
           type="button"
           id="btn-admin-new-promo"
           className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
+          disabled={isLoading}
           onClick={openCreateModal}
         >
           <Plus size={15} /> Buat Promo / Offer Baru
         </button>
       </div>
 
-      {promos.length === 0 ? (
+      {panelError && <div className={styles.warningBanner}>{panelError}</div>}
+
+      {isLoading ? (
+        <CardGridSkeleton count={4} />
+      ) : promos.length === 0 ? (
         <div className={styles.emptySlotBox}>Belum ada promo atau special offer.</div>
       ) : (
         <div className={adminStyles.cardGrid}>
@@ -320,6 +356,7 @@ export function PromoManagerPanel({
                   <button
                     type="button"
                     className={adminStyles.btnSm}
+                    disabled={busyAction !== null}
                     onClick={() => openEditModal(p)}
                   >
                     <Pencil size={13} /> Edit
@@ -329,17 +366,35 @@ export function PromoManagerPanel({
                     className={`${adminStyles.btnSm} ${
                       p.isActive ? adminStyles.btnSmAmber : adminStyles.btnSmSuccess
                     }`}
+                    disabled={busyAction !== null}
                     onClick={() => toggleActive(p)}
                   >
-                    <CheckCircle2 size={13} />
-                    {p.isActive ? "Nonaktifkan" : "Aktifkan"}
+                    {busyAction === `toggle:${p.id}` ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" /> Memproses...
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircle2 size={13} />
+                        {p.isActive ? "Nonaktifkan" : "Aktifkan"}
+                      </>
+                    )}
                   </button>
                   <button
                     type="button"
                     className={`${adminStyles.btnSm} ${adminStyles.btnSmDanger}`}
+                    disabled={busyAction !== null}
                     onClick={() => handleDelete(p)}
                   >
-                    <Trash2 size={13} /> Hapus
+                    {busyAction === `delete:${p.id}` ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" /> Menghapus...
+                      </>
+                    ) : (
+                      <>
+                        <Trash2 size={13} /> Hapus
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -351,7 +406,9 @@ export function PromoManagerPanel({
       {modalOpen && (
         <div
           className={styles.modalBackdrop}
-          onClick={() => setModalOpen(false)}
+          onClick={() => {
+            if (!saving) setModalOpen(false);
+          }}
           role="dialog"
           aria-modal="true"
         >
@@ -368,6 +425,7 @@ export function PromoManagerPanel({
                 type="button"
                 className={styles.iconBtn}
                 style={{ width: 32, height: 32 }}
+                disabled={saving}
                 onClick={() => setModalOpen(false)}
               >
                 <X size={16} />
@@ -709,6 +767,7 @@ export function PromoManagerPanel({
                 <button
                   type="button"
                   className={styles.btnSecondary}
+                  disabled={saving}
                   onClick={() => setModalOpen(false)}
                 >
                   Batal

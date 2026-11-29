@@ -189,10 +189,7 @@ async function runViewportAudit(browser, viewport, tag) {
   await page.fill("#admin-password", process.env.ADMIN_SEED_PASSWORD || "FastGamingAdmin2026!");
   await page.click("#btn-admin-login");
   await page.waitForURL("**/admin", { timeout: 15000 });
-  await page.waitForFunction(
-    () => !document.body.innerText.includes("Unit aktif: 0 / 0"),
-    { timeout: 10000 }
-  );
+  await page.waitForSelector('main[data-admin-loaded="true"]', { timeout: 15000 });
   await assertNoHorizontalOverflow(page, `${tag}:admin-overview`);
 
   if (tag === "mobile_360" || tag === "desktop") {

@@ -21,6 +21,11 @@ import type {
   PromoBannerDTO,
   RoomModeDTO,
 } from "@/types/app";
+import {
+  CardGridSkeleton,
+  CatalogSkeleton,
+  SettingsSkeleton,
+} from "./AdminSkeletons";
 import adminStyles from "./admin.module.css";
 import styles from "@/components/customer/customer.module.css";
 
@@ -43,24 +48,39 @@ interface AdminCategoryFull {
 /* 1. F&B Orders Queue */
 export function FoodOrdersPanel({
   orders,
+  isLoading = false,
   onRefresh,
 }: {
   orders: CustomerFoodOrderDTO[];
+  isLoading?: boolean;
   onRefresh: () => Promise<void>;
 }) {
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const updateOrder = async (id: string, payload: Record<string, unknown>) => {
-    setBusyId(id);
+  const updateOrder = async (
+    id: string,
+    payload: Record<string, unknown>,
+    actionKey: string
+  ) => {
+    setBusyAction(actionKey);
+    setErrorMsg(null);
     try {
-      await fetch(`/api/admin/food-orders/${id}`, {
+      const res = await fetch(`/api/admin/food-orders/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || "Gagal memperbarui status pesanan makan.");
+        return;
+      }
       await onRefresh();
+    } catch {
+      setErrorMsg("Terjadi kesalahan jaringan saat memperbarui pesanan.");
     } finally {
-      setBusyId(null);
+      setBusyAction(null);
     }
   };
 
@@ -73,123 +93,154 @@ export function FoodOrdersPanel({
         </p>
       </div>
 
-      {orders.length === 0 ? (
+      {errorMsg && <div className={styles.warningBanner}>{errorMsg}</div>}
+
+      {isLoading ? (
+        <CardGridSkeleton count={4} />
+      ) : orders.length === 0 ? (
         <div className={styles.emptySlotBox}>Belum ada pesanan makan masuk.</div>
       ) : (
         <div className={adminStyles.cardGrid}>
-          {orders.map((o) => (
-            <div key={o.id} className={adminStyles.itemCard}>
-              <div className={adminStyles.itemCardHeader}>
-                <span className="mono" style={{ fontSize: 13, fontWeight: 800, color: "#38bdf8" }}>
-                  {o.orderCode}
-                </span>
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <span className={styles.badgeBlue}>{o.orderStatus}</span>
-                  <span
-                    className={
-                      o.paymentStatus === "PAID"
-                        ? styles.badgeGreen
-                        : styles.badgeAmber
-                    }
-                  >
-                    {o.paymentStatus}
+          {orders.map((o) => {
+            const isCardBusy = busyAction?.endsWith(`:${o.id}`) ?? false;
+            return (
+              <div key={o.id} className={adminStyles.itemCard}>
+                <div className={adminStyles.itemCardHeader}>
+                  <span className="mono" style={{ fontSize: 13, fontWeight: 800, color: "#38bdf8" }}>
+                    {o.orderCode}
                   </span>
+                  <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                    <span className={styles.badgeBlue}>{o.orderStatus}</span>
+                    <span
+                      className={
+                        o.paymentStatus === "PAID"
+                          ? styles.badgeGreen
+                          : styles.badgeAmber
+                      }
+                    >
+                      {o.paymentStatus}
+                    </span>
+                  </div>
+                </div>
+
+                <div style={{ fontSize: 13.5 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                    <UtensilsCrossed size={14} color="#38bdf8" />
+                    <strong>{o.roomLabel}</strong> — {o.customerName}
+                  </div>
+                  {o.notes && (
+                    <div style={{ fontSize: 12, color: "#fde68a", marginTop: 3 }}>
+                      Catatan: {o.notes}
+                    </div>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5, color: "#cbd5e1" }}>
+                  {o.items.map((it, idx) => (
+                    <div key={idx} style={{ display: "flex", justifyContent: "space-between" }}>
+                      <span>{it.quantity}× {it.itemName}</span>
+                      <span className="mono">{formatIDR(it.subtotal)}</span>
+                    </div>
+                  ))}
+                </div>
+
+                {o.paymentProofUrl &&
+                  (detectMediaKind(o.paymentProofUrl) === "file" ? (
+                    <a
+                      href={o.paymentProofUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={styles.btnSecondary}
+                      style={{ minHeight: 40, fontSize: 12.5 }}
+                    >
+                      <FileText size={15} /> Buka Dokumen Bukti Bayar
+                    </a>
+                  ) : (
+                    <a href={o.paymentProofUrl} target="_blank" rel="noopener noreferrer">
+                      <img
+                        src={o.paymentProofUrl}
+                        alt="Bukti bayar F&B"
+                        className={adminStyles.proofImgFull}
+                        style={{ maxHeight: 150 }}
+                      />
+                    </a>
+                  ))}
+
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    paddingTop: 8,
+                    borderTop: "1px solid var(--border-subtle)",
+                  }}
+                >
+                  <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                    {o.paymentMethod === "QRIS_STATIC" ? "QRIS" : "Kasir"}
+                  </span>
+                  <strong className="mono" style={{ color: "#38bdf8" }}>
+                    {formatIDR(o.totalAmount)}
+                  </strong>
+                </div>
+
+                <div className={adminStyles.actionRow}>
+                  {o.paymentStatus !== "PAID" && (
+                    <button
+                      type="button"
+                      className={`${adminStyles.btnSm} ${adminStyles.btnSmSuccess}`}
+                      disabled={isCardBusy}
+                      onClick={() =>
+                        updateOrder(o.id, { paymentStatus: "PAID" }, `pay:${o.id}`)
+                      }
+                    >
+                      {busyAction === `pay:${o.id}` ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" /> Memproses...
+                        </>
+                      ) : (
+                        "Tandai Lunas"
+                      )}
+                    </button>
+                  )}
+                  {o.orderStatus === "PENDING" && (
+                    <button
+                      type="button"
+                      className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
+                      disabled={isCardBusy}
+                      onClick={() =>
+                        updateOrder(o.id, { orderStatus: "PREPARING" }, `prep:${o.id}`)
+                      }
+                    >
+                      {busyAction === `prep:${o.id}` ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" /> Memproses...
+                        </>
+                      ) : (
+                        "Siapkan"
+                      )}
+                    </button>
+                  )}
+                  {o.orderStatus !== "DELIVERED" && o.orderStatus !== "CANCELLED" && (
+                    <button
+                      type="button"
+                      className={adminStyles.btnSm}
+                      disabled={isCardBusy}
+                      onClick={() =>
+                        updateOrder(o.id, { orderStatus: "DELIVERED" }, `deliver:${o.id}`)
+                      }
+                    >
+                      {busyAction === `deliver:${o.id}` ? (
+                        <>
+                          <Loader2 size={13} className="animate-spin" /> Memproses...
+                        </>
+                      ) : (
+                        "Sudah Diantar"
+                      )}
+                    </button>
+                  )}
                 </div>
               </div>
-
-              <div style={{ fontSize: 13.5 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  <UtensilsCrossed size={14} color="#38bdf8" />
-                  <strong>{o.roomLabel}</strong> — {o.customerName}
-                </div>
-                {o.notes && (
-                  <div style={{ fontSize: 12, color: "#fde68a", marginTop: 3 }}>
-                    Catatan: {o.notes}
-                  </div>
-                )}
-              </div>
-
-              <div style={{ display: "flex", flexDirection: "column", gap: 3, fontSize: 12.5, color: "#cbd5e1" }}>
-                {o.items.map((it, idx) => (
-                  <div key={idx} style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>{it.quantity}× {it.itemName}</span>
-                    <span className="mono">{formatIDR(it.subtotal)}</span>
-                  </div>
-                ))}
-              </div>
-
-              {o.paymentProofUrl &&
-                (detectMediaKind(o.paymentProofUrl) === "file" ? (
-                  <a
-                    href={o.paymentProofUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={styles.btnSecondary}
-                    style={{ minHeight: 40, fontSize: 12.5 }}
-                  >
-                    <FileText size={15} /> Buka Dokumen Bukti Bayar
-                  </a>
-                ) : (
-                  <a href={o.paymentProofUrl} target="_blank" rel="noopener noreferrer">
-                    <img
-                      src={o.paymentProofUrl}
-                      alt="Bukti bayar F&B"
-                      className={adminStyles.proofImgFull}
-                      style={{ maxHeight: 150 }}
-                    />
-                  </a>
-                ))}
-
-              <div
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  paddingTop: 8,
-                  borderTop: "1px solid var(--border-subtle)",
-                }}
-              >
-                <span style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                  {o.paymentMethod === "QRIS_STATIC" ? "QRIS" : "Kasir"}
-                </span>
-                <strong className="mono" style={{ color: "#38bdf8" }}>
-                  {formatIDR(o.totalAmount)}
-                </strong>
-              </div>
-
-              <div className={adminStyles.actionRow}>
-                {o.paymentStatus !== "PAID" && (
-                  <button
-                    type="button"
-                    className={`${adminStyles.btnSm} ${adminStyles.btnSmSuccess}`}
-                    disabled={busyId === o.id}
-                    onClick={() => updateOrder(o.id, { paymentStatus: "PAID" })}
-                  >
-                    Tandai Lunas
-                  </button>
-                )}
-                {o.orderStatus === "PENDING" && (
-                  <button
-                    type="button"
-                    className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
-                    disabled={busyId === o.id}
-                    onClick={() => updateOrder(o.id, { orderStatus: "PREPARING" })}
-                  >
-                    Siapkan
-                  </button>
-                )}
-                {o.orderStatus !== "DELIVERED" && o.orderStatus !== "CANCELLED" && (
-                  <button
-                    type="button"
-                    className={adminStyles.btnSm}
-                    disabled={busyId === o.id}
-                    onClick={() => updateOrder(o.id, { orderStatus: "DELIVERED" })}
-                  >
-                    Sudah Diantar
-                  </button>
-                )}
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </div>
@@ -200,14 +251,18 @@ export function FoodOrdersPanel({
 export function CatalogPanel({
   branchId,
   categories,
+  isLoading = false,
   onRefresh,
 }: {
   branchId: string;
   categories: AdminCategoryFull[];
+  isLoading?: boolean;
   onRefresh: () => Promise<void>;
 }) {
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const [newUnitCatId, setNewUnitCatId] = useState(categories[0]?.id || "");
   const [newUnitCode, setNewUnitCode] = useState("");
@@ -219,8 +274,10 @@ export function CatalogPanel({
     const nextPrice = Number.parseInt(raw || String(mode.pricePerHour), 10);
     if (!nextPrice || nextPrice < 1000) return;
     setSavingId(mode.id);
+    setFeedbackMsg(null);
+    setErrorMsg(null);
     try {
-      await fetch("/api/admin/catalog", {
+      const res = await fetch("/api/admin/catalog", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -230,26 +287,51 @@ export function CatalogPanel({
           pricePerHour: nextPrice,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || "Gagal memperbarui harga mode.");
+        return;
+      }
+      setFeedbackMsg(`Tarif ${mode.name} diperbarui ke ${formatIDR(nextPrice)}/jam.`);
       await onRefresh();
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menyimpan tarif.");
     } finally {
       setSavingId(null);
     }
   };
 
-  const toggleUnitStatus = async (unit: { id: string; status: "ACTIVE" | "MAINTENANCE" }) => {
+  const toggleUnitStatus = async (unit: {
+    id: string;
+    name: string;
+    status: "ACTIVE" | "MAINTENANCE";
+  }) => {
     setSavingId(unit.id);
+    setFeedbackMsg(null);
+    setErrorMsg(null);
     try {
-      await fetch("/api/admin/catalog", {
+      const nextStatus = unit.status === "ACTIVE" ? "MAINTENANCE" : "ACTIVE";
+      const res = await fetch("/api/admin/catalog", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           entity: "unit",
           action: "update",
           id: unit.id,
-          status: unit.status === "ACTIVE" ? "MAINTENANCE" : "ACTIVE",
+          status: nextStatus,
         }),
       });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || "Gagal mengubah status unit.");
+        return;
+      }
+      setFeedbackMsg(
+        `Status ${unit.name} diubah menjadi ${nextStatus === "ACTIVE" ? "Aktif" : "Maintenance"}.`
+      );
       await onRefresh();
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat memperbarui status unit.");
     } finally {
       setSavingId(null);
     }
@@ -257,8 +339,11 @@ export function CatalogPanel({
 
   const handleAddUnit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newUnitCatId || !newUnitCode.trim() || !newUnitName.trim()) return;
+    const targetCatId = newUnitCatId || categories[0]?.id || "";
+    if (!targetCatId || !newUnitCode.trim() || !newUnitName.trim()) return;
     setSavingId("new-unit");
+    setFeedbackMsg(null);
+    setErrorMsg(null);
     try {
       const res = await fetch("/api/admin/catalog", {
         method: "POST",
@@ -267,7 +352,7 @@ export function CatalogPanel({
           entity: "unit",
           action: "create",
           branchId,
-          categoryId: newUnitCatId,
+          categoryId: targetCatId,
           code: newUnitCode.trim().toUpperCase(),
           name: newUnitName.trim(),
           isSmoking: newUnitSmoking,
@@ -276,8 +361,14 @@ export function CatalogPanel({
       if (res.ok) {
         setNewUnitCode("");
         setNewUnitName("");
+        setFeedbackMsg("Unit konsol/ruangan baru berhasil ditambahkan.");
         await onRefresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || "Gagal menambahkan unit baru.");
       }
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menambah unit.");
     } finally {
       setSavingId(null);
     }
@@ -293,104 +384,132 @@ export function CatalogPanel({
           </p>
         </div>
 
-        {categories.map((cat) => (
-          <div
-            key={cat.id}
-            style={{
-              padding: 14,
-              borderRadius: 14,
-              background: "var(--bg-muted)",
-              border: "1px solid var(--border-subtle)",
-              display: "flex",
-              flexDirection: "column",
-              gap: 12,
-            }}
-          >
-            <div>
-              <strong style={{ fontSize: 16 }}>{cat.name}</strong>
-              <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
-                {cat.description}
-              </div>
-            </div>
+        {errorMsg && <div className={styles.warningBanner}>{errorMsg}</div>}
+        {feedbackMsg && (
+          <div className={styles.badgeGreen} style={{ alignSelf: "flex-start", padding: "7px 12px" }}>
+            <CheckCircle2 size={14} /> {feedbackMsg}
+          </div>
+        )}
 
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase" }}>
-                Tarif Mode / Varian
-              </span>
-              {cat.modes.map((m) => (
-                <div
-                  key={m.id}
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 10,
-                    padding: 10,
-                    borderRadius: 10,
-                    background: "var(--bg-input)",
-                  }}
-                >
-                  <div style={{ minWidth: 160, flex: 1 }}>
-                    <strong style={{ fontSize: 14 }}>{m.name}</strong>
-                    <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                      {m.description}
+        {isLoading ? (
+          <CatalogSkeleton />
+        ) : (
+          categories.map((cat) => (
+            <div
+              key={cat.id}
+              style={{
+                padding: 14,
+                borderRadius: 14,
+                background: "var(--bg-muted)",
+                border: "1px solid var(--border-subtle)",
+                display: "flex",
+                flexDirection: "column",
+                gap: 12,
+              }}
+            >
+              <div>
+                <strong style={{ fontSize: 16 }}>{cat.name}</strong>
+                <div style={{ fontSize: 12.5, color: "var(--text-secondary)" }}>
+                  {cat.description}
+                </div>
+              </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase" }}>
+                  Tarif Mode / Varian
+                </span>
+                {cat.modes.map((m) => (
+                  <div
+                    key={m.id}
+                    style={{
+                      display: "flex",
+                      flexWrap: "wrap",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: 10,
+                      padding: 10,
+                      borderRadius: 10,
+                      background: "var(--bg-input)",
+                    }}
+                  >
+                    <div style={{ minWidth: 160, flex: 1 }}>
+                      <strong style={{ fontSize: 14 }}>{m.name}</strong>
+                      <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                        {m.description}
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                      <input
+                        type="number"
+                        className={`${styles.input} mono`}
+                        style={{ width: 120, minHeight: 38, padding: "6px 10px" }}
+                        disabled={savingId === m.id}
+                        value={priceDrafts[m.id] ?? String(m.pricePerHour)}
+                        onChange={(e) =>
+                          setPriceDrafts((p) => ({ ...p, [m.id]: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
+                        disabled={savingId !== null}
+                        onClick={() => saveModePrice(m)}
+                      >
+                        {savingId === m.id ? (
+                          <>
+                            <Loader2 size={13} className="animate-spin" /> Menyimpan...
+                          </>
+                        ) : (
+                          <>
+                            <Save size={13} /> Simpan
+                          </>
+                        )}
+                      </button>
                     </div>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                    <input
-                      type="number"
-                      className={`${styles.input} mono`}
-                      style={{ width: 120, minHeight: 38, padding: "6px 10px" }}
-                      value={priceDrafts[m.id] ?? String(m.pricePerHour)}
-                      onChange={(e) =>
-                        setPriceDrafts((p) => ({ ...p, [m.id]: e.target.value }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
-                      disabled={savingId === m.id}
-                      onClick={() => saveModePrice(m)}
-                    >
-                      <Save size={13} /> Simpan
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              <span style={{ fontSize: 12, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase" }}>
-                Daftar Unit Fisik ({cat.units.length})
-              </span>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                {cat.units.map((u) => (
-                  <button
-                    key={u.id}
-                    type="button"
-                    disabled={savingId === u.id}
-                    onClick={() => toggleUnitStatus(u)}
-                    className={`${adminStyles.btnSm} ${
-                      u.status === "ACTIVE"
-                        ? adminStyles.btnSmSuccess
-                        : adminStyles.btnSmDanger
-                    }`}
-                  >
-                    {u.status === "ACTIVE" ? (
-                      <CheckCircle2 size={13} />
-                    ) : (
-                      <Wrench size={13} />
-                    )}
-                    <span>
-                      {u.code} • {u.name} ({u.status === "ACTIVE" ? "Aktif" : "Maintenance"})
-                    </span>
-                  </button>
                 ))}
               </div>
+
+              <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                <span style={{ fontSize: 12, fontWeight: 800, color: "#38bdf8", textTransform: "uppercase" }}>
+                  Daftar Unit Fisik ({cat.units.length})
+                </span>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {cat.units.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      disabled={savingId !== null}
+                      onClick={() => toggleUnitStatus(u)}
+                      className={`${adminStyles.btnSm} ${
+                        u.status === "ACTIVE"
+                          ? adminStyles.btnSmSuccess
+                          : adminStyles.btnSmDanger
+                      }`}
+                    >
+                      {savingId === u.id ? (
+                        <Loader2 size={13} className="animate-spin" />
+                      ) : u.status === "ACTIVE" ? (
+                        <CheckCircle2 size={13} />
+                      ) : (
+                        <Wrench size={13} />
+                      )}
+                      <span>
+                        {u.code} • {u.name} (
+                        {savingId === u.id
+                          ? "Mengubah..."
+                          : u.status === "ACTIVE"
+                          ? "Aktif"
+                          : "Maintenance"}
+                        )
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
-        ))}
+          ))
+        )}
       </div>
 
       {/* Add Unit Form */}
@@ -399,6 +518,7 @@ export function CatalogPanel({
         <div className={adminStyles.twoCol}>
           <select
             className={styles.input}
+            disabled={isLoading || savingId === "new-unit"}
             value={newUnitCatId || categories[0]?.id || ""}
             onChange={(e) => setNewUnitCatId(e.target.value)}
           >
@@ -410,12 +530,14 @@ export function CatalogPanel({
           </select>
           <input
             className={styles.input}
+            disabled={isLoading || savingId === "new-unit"}
             placeholder="Kode Unit (mis. VIP5-03)"
             value={newUnitCode}
             onChange={(e) => setNewUnitCode(e.target.value)}
           />
           <input
             className={styles.input}
+            disabled={isLoading || savingId === "new-unit"}
             placeholder="Nama Unit (mis. VIP Room PS 5 #3)"
             value={newUnitName}
             onChange={(e) => setNewUnitName(e.target.value)}
@@ -431,6 +553,7 @@ export function CatalogPanel({
           >
             <input
               type="checkbox"
+              disabled={isLoading || savingId === "new-unit"}
               checked={newUnitSmoking}
               onChange={(e) => setNewUnitSmoking(e.target.checked)}
             />
@@ -441,9 +564,17 @@ export function CatalogPanel({
           type="submit"
           className={styles.btnPrimary}
           style={{ maxWidth: 240 }}
-          disabled={savingId === "new-unit"}
+          disabled={isLoading || savingId !== null}
         >
-          <Plus size={15} /> Tambah Unit
+          {savingId === "new-unit" ? (
+            <>
+              <Loader2 size={15} className="animate-spin" /> Menambahkan...
+            </>
+          ) : (
+            <>
+              <Plus size={15} /> Tambah Unit
+            </>
+          )}
         </button>
       </form>
     </div>
@@ -454,10 +585,12 @@ export function CatalogPanel({
 export function MenuPanel({
   branchId,
   menus,
+  isLoading = false,
   onRefresh,
 }: {
   branchId: string;
   menus: MenuItemDTO[];
+  isLoading?: boolean;
   onRefresh: () => Promise<void>;
 }) {
   const [name, setName] = useState("");
@@ -465,27 +598,42 @@ export function MenuPanel({
   const [price, setPrice] = useState("15000");
   const [description, setDescription] = useState("");
   const [imageUrl, setImageUrl] = useState("/images/food-indomie.jpg");
-  const [busy, setBusy] = useState(false);
+  const [uploadingImg, setUploadingImg] = useState(false);
+  const [addingMenu, setAddingMenu] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const uploadImg = async (file: File | undefined) => {
     if (!file) return;
-    setBusy(true);
+    setUploadingImg(true);
+    setErrorMsg(null);
+    setFeedbackMsg(null);
     try {
       const form = new FormData();
       form.append("file", file);
       form.append("purpose", "MENU");
       const res = await fetch("/api/assets", { method: "POST", body: form });
-      const data = await res.json();
-      if (res.ok) setImageUrl(data.url);
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.url) {
+        setImageUrl(data.url);
+        setFeedbackMsg("Foto menu berhasil diunggah ke Cloudinary!");
+      } else {
+        setErrorMsg(data.error || "Gagal mengunggah foto menu.");
+      }
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat mengunggah foto menu.");
     } finally {
-      setBusy(false);
+      setUploadingImg(false);
     }
   };
 
   const addMenu = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) return;
-    setBusy(true);
+    setAddingMenu(true);
+    setErrorMsg(null);
+    setFeedbackMsg(null);
     try {
       const res = await fetch("/api/admin/menu", {
         method: "POST",
@@ -502,42 +650,80 @@ export function MenuPanel({
       if (res.ok) {
         setName("");
         setDescription("");
+        setFeedbackMsg("Menu F&B baru berhasil ditambahkan!");
         await onRefresh();
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setErrorMsg(data.error || "Gagal menambahkan menu.");
       }
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menambah menu.");
     } finally {
-      setBusy(false);
+      setAddingMenu(false);
     }
   };
 
   const toggleMenu = async (m: MenuItemDTO) => {
-    await fetch(`/api/admin/menu/${m.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isAvailable: !m.isAvailable }),
-    });
-    await onRefresh();
+    setBusyAction(`toggle:${m.id}`);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/admin/menu/${m.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isAvailable: !m.isAvailable }),
+      });
+      if (!res.ok) {
+        setErrorMsg("Gagal memperbarui ketersediaan stok menu.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat memperbarui menu.");
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   const deleteMenu = async (m: MenuItemDTO) => {
     if (!window.confirm(`Hapus menu "${m.name}"?`)) return;
-    await fetch(`/api/admin/menu/${m.id}`, { method: "DELETE" });
-    await onRefresh();
+    setBusyAction(`delete:${m.id}`);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/admin/menu/${m.id}`, { method: "DELETE" });
+      if (!res.ok) {
+        setErrorMsg("Gagal menghapus menu.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setErrorMsg("Kesalahan jaringan saat menghapus menu.");
+    } finally {
+      setBusyAction(null);
+    }
   };
 
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <form onSubmit={addMenu} className={adminStyles.panel}>
         <h2 className={adminStyles.pageHeading}>Menu Pesan Makan (F&amp;B)</h2>
+        {errorMsg && <div className={styles.warningBanner}>{errorMsg}</div>}
+        {feedbackMsg && (
+          <div className={styles.badgeGreen} style={{ alignSelf: "flex-start", padding: "7px 12px" }}>
+            <CheckCircle2 size={14} /> {feedbackMsg}
+          </div>
+        )}
         <div className={adminStyles.twoCol}>
           <input
             className={styles.input}
             placeholder="Nama menu baru"
+            disabled={addingMenu}
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
           />
           <select
             className={styles.input}
+            disabled={addingMenu}
             value={category}
             onChange={(e) => setCategory(e.target.value as MenuItemDTO["category"])}
           >
@@ -550,22 +736,54 @@ export function MenuPanel({
             type="number"
             className={styles.input}
             placeholder="Harga (Rp)"
+            disabled={addingMenu}
             value={price}
             onChange={(e) => setPrice(e.target.value)}
           />
-          <label className={styles.btnSecondary} style={{ cursor: "pointer" }}>
-            <Upload size={15} /> Upload Foto Menu
-            <input
-              type="file"
-              accept="image/png,image/jpeg,image/webp"
-              hidden
-              onChange={(e) => uploadImg(e.target.files?.[0])}
-            />
-          </label>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div className={adminStyles.mediaPreviewWrap} style={{ width: 46, height: 46, borderRadius: 10, flexShrink: 0 }}>
+              <img
+                src={imageUrl}
+                alt="Preview foto menu"
+                style={{ width: 46, height: 46, objectFit: "cover", display: "block" }}
+              />
+              {uploadingImg && (
+                <div className={adminStyles.mediaUploadOverlay}>
+                  <Loader2 size={16} className="animate-spin" />
+                </div>
+              )}
+            </div>
+            <label
+              className={styles.btnSecondary}
+              style={{ cursor: uploadingImg ? "not-allowed" : "pointer", opacity: uploadingImg ? 0.7 : 1 }}
+            >
+              {uploadingImg ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" /> Mengunggah...
+                </>
+              ) : (
+                <>
+                  <Upload size={15} /> Upload Foto Menu
+                </>
+              )}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                disabled={uploadingImg}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  void uploadImg(file);
+                }}
+              />
+            </label>
+          </div>
         </div>
         <input
           className={styles.input}
           placeholder="Deskripsi singkat menu"
+          disabled={addingMenu}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
         />
@@ -573,49 +791,79 @@ export function MenuPanel({
           type="submit"
           className={styles.btnPrimary}
           style={{ maxWidth: 220 }}
-          disabled={busy}
+          disabled={isLoading || addingMenu || uploadingImg}
         >
-          <Plus size={15} /> Tambah Menu
+          {addingMenu ? (
+            <>
+              <Loader2 size={15} className="animate-spin" /> Menambahkan...
+            </>
+          ) : (
+            <>
+              <Plus size={15} /> Tambah Menu
+            </>
+          )}
         </button>
       </form>
 
-      <div className={adminStyles.cardGrid}>
-        {menus.map((m) => (
-          <div key={m.id} className={adminStyles.itemCard}>
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <img
-                src={m.imageUrl}
-                alt={m.name}
-                style={{ width: 64, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
-              />
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <strong style={{ fontSize: 14.5 }}>{m.name}</strong>
-                <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
-                  {m.category} • <strong className="mono" style={{ color: "#38bdf8" }}>{formatIDR(m.price)}</strong>
+      {isLoading ? (
+        <CardGridSkeleton count={4} />
+      ) : (
+        <div className={adminStyles.cardGrid}>
+          {menus.map((m) => (
+            <div key={m.id} className={adminStyles.itemCard}>
+              <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+                <img
+                  src={m.imageUrl}
+                  alt={m.name}
+                  style={{ width: 64, height: 64, borderRadius: 10, objectFit: "cover", flexShrink: 0 }}
+                />
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  <strong style={{ fontSize: 14.5 }}>{m.name}</strong>
+                  <div style={{ fontSize: 12, color: "var(--text-secondary)" }}>
+                    {m.category} • <strong className="mono" style={{ color: "#38bdf8" }}>{formatIDR(m.price)}</strong>
+                  </div>
                 </div>
               </div>
+              <div className={adminStyles.actionRow}>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  className={`${adminStyles.btnSm} ${
+                    m.isAvailable ? adminStyles.btnSmSuccess : adminStyles.btnSmAmber
+                  }`}
+                  onClick={() => toggleMenu(m)}
+                >
+                  {busyAction === `toggle:${m.id}` ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" /> Memproses...
+                    </>
+                  ) : m.isAvailable ? (
+                    "Stok Tersedia"
+                  ) : (
+                    "Sedang Habis"
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  className={`${adminStyles.btnSm} ${adminStyles.btnSmDanger}`}
+                  onClick={() => deleteMenu(m)}
+                >
+                  {busyAction === `delete:${m.id}` ? (
+                    <>
+                      <Loader2 size={13} className="animate-spin" /> Menghapus...
+                    </>
+                  ) : (
+                    <>
+                      <Trash2 size={13} /> Hapus
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
-            <div className={adminStyles.actionRow}>
-              <button
-                type="button"
-                className={`${adminStyles.btnSm} ${
-                  m.isAvailable ? adminStyles.btnSmSuccess : adminStyles.btnSmAmber
-                }`}
-                onClick={() => toggleMenu(m)}
-              >
-                {m.isAvailable ? "Stok Tersedia" : "Sedang Habis"}
-              </button>
-              <button
-                type="button"
-                className={`${adminStyles.btnSm} ${adminStyles.btnSmDanger}`}
-                onClick={() => deleteMenu(m)}
-              >
-                <Trash2 size={13} /> Hapus
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -624,20 +872,16 @@ export function MenuPanel({
 export function BannersAndSettingsPanel({
   branch,
   banners,
+  isLoading = false,
   onRefresh,
 }: {
   branch: BranchDTO | undefined;
   banners: PromoBannerDTO[];
+  isLoading?: boolean;
   onRefresh: () => Promise<void>;
 }) {
-  if (!branch) {
-    return (
-      <div className={adminStyles.panel}>
-        <div className={styles.emptySlotBox}>
-          Memuat pengaturan cabang, logo, dan QRIS terbaru dari server...
-        </div>
-      </div>
-    );
+  if (isLoading || !branch) {
+    return <SettingsSkeleton />;
   }
 
   return (
@@ -692,6 +936,8 @@ function BannersAndSettingsForm({
   const [bImg, setBImg] = useState("/images/banner-vip-room.jpg");
 
   const [saving, setSaving] = useState(false);
+  const [addingBanner, setAddingBanner] = useState(false);
+  const [deletingBannerId, setDeletingBannerId] = useState<string | null>(null);
   const [uploadingPurpose, setUploadingPurpose] = useState<string | null>(null);
   const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -836,8 +1082,9 @@ function BannersAndSettingsForm({
   const addBanner = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!bTitle.trim()) return;
-    setSaving(true);
+    setAddingBanner(true);
     setErrorMsg(null);
+    setFeedbackMsg(null);
     try {
       const res = await fetch("/api/admin/banners", {
         method: "POST",
@@ -858,14 +1105,28 @@ function BannersAndSettingsForm({
         const data = await res.json().catch(() => ({}));
         setErrorMsg(data.error || "Gagal menambahkan banner.");
       }
+    } catch {
+      setErrorMsg("Terjadi kesalahan jaringan saat menambahkan banner.");
     } finally {
-      setSaving(false);
+      setAddingBanner(false);
     }
   };
 
   const deleteBanner = async (id: string) => {
-    await fetch(`/api/admin/banners/${id}`, { method: "DELETE" });
-    await onRefresh();
+    setDeletingBannerId(id);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`/api/admin/banners/${id}`, { method: "DELETE" });
+      if (!res.ok) {
+        setErrorMsg("Gagal menghapus banner.");
+        return;
+      }
+      await onRefresh();
+    } catch {
+      setErrorMsg("Terjadi kesalahan jaringan saat menghapus banner.");
+    } finally {
+      setDeletingBannerId(null);
+    }
   };
 
   const isCloudinaryQris = qrisImageUrl.startsWith("https://res.cloudinary.com/");
@@ -904,6 +1165,7 @@ function BannersAndSettingsForm({
             <label className={styles.fieldLabel}>Nama Cabang</label>
             <input
               className={styles.input}
+              disabled={saving}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -912,6 +1174,7 @@ function BannersAndSettingsForm({
             <label className={styles.fieldLabel}>Nomor WhatsApp Kasir</label>
             <input
               className={styles.input}
+              disabled={saving}
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
             />
@@ -920,6 +1183,7 @@ function BannersAndSettingsForm({
             <label className={styles.fieldLabel}>Instagram Bisnis</label>
             <input
               className={styles.input}
+              disabled={saving}
               value={instagramHandle}
               onChange={(e) => setInstagramHandle(e.target.value)}
             />
@@ -928,6 +1192,7 @@ function BannersAndSettingsForm({
             <label className={styles.fieldLabel}>TikTok Bisnis</label>
             <input
               className={styles.input}
+              disabled={saving}
               value={tiktokHandle}
               onChange={(e) => setTiktokHandle(e.target.value)}
             />
@@ -938,6 +1203,7 @@ function BannersAndSettingsForm({
           <label className={styles.fieldLabel}>Alamat Lengkap</label>
           <input
             className={styles.input}
+            disabled={saving}
             value={address}
             onChange={(e) => setAddress(e.target.value)}
           />
@@ -949,6 +1215,7 @@ function BannersAndSettingsForm({
             <input
               type="number"
               className={styles.input}
+              disabled={saving}
               value={openHour}
               onChange={(e) => setOpenHour(e.target.value)}
             />
@@ -958,6 +1225,7 @@ function BannersAndSettingsForm({
             <input
               type="number"
               className={styles.input}
+              disabled={saving}
               value={closeHour}
               onChange={(e) => setCloseHour(e.target.value)}
             />
@@ -967,6 +1235,7 @@ function BannersAndSettingsForm({
             <input
               type="number"
               className={styles.input}
+              disabled={saving}
               value={minBookingHours}
               onChange={(e) => setMinBookingHours(e.target.value)}
             />
@@ -975,6 +1244,7 @@ function BannersAndSettingsForm({
             <label className={styles.fieldLabel}>Nama Merchant QRIS</label>
             <input
               className={styles.input}
+              disabled={saving}
               value={qrisMerchantName}
               onChange={(e) => setQrisMerchantName(e.target.value)}
             />
@@ -986,6 +1256,7 @@ function BannersAndSettingsForm({
           <textarea
             className={styles.textarea}
             rows={6}
+            disabled={saving}
             value={bookingRules}
             onChange={(e) => setBookingRules(e.target.value)}
           />
@@ -995,18 +1266,31 @@ function BannersAndSettingsForm({
         <div className={adminStyles.twoCol}>
           <div className={styles.qrisBox}>
             <span className={styles.fieldLabel}>Logo Brand Resmi</span>
-            <img
-              src={logoUrl}
-              alt="Logo Fast Gaming"
+            <div
+              className={adminStyles.mediaPreviewWrap}
               style={{
-                width: 112,
-                height: 112,
-                objectFit: "cover",
                 borderRadius: 20,
                 border: "2px solid rgba(56, 189, 248, 0.4)",
                 boxShadow: "0 10px 26px rgba(14, 165, 233, 0.22)",
               }}
-            />
+            >
+              <img
+                src={logoUrl}
+                alt="Logo Fast Gaming"
+                style={{
+                  width: 112,
+                  height: 112,
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+              {uploadingPurpose === "LOGO" && (
+                <div className={adminStyles.mediaUploadOverlay}>
+                  <Loader2 size={22} className="animate-spin" />
+                  <span>Mengunggah...</span>
+                </div>
+              )}
+            </div>
             <span
               className={isCloudinaryLogo ? styles.badgeGreen : styles.badgeAmber}
               style={{ fontSize: 11 }}
@@ -1025,7 +1309,11 @@ function BannersAndSettingsForm({
             </p>
             <label
               className={styles.btnSecondary}
-              style={{ maxWidth: 260, cursor: "pointer" }}
+              style={{
+                maxWidth: 260,
+                cursor: uploadingPurpose !== null ? "not-allowed" : "pointer",
+                opacity: uploadingPurpose !== null ? 0.7 : 1,
+              }}
             >
               {uploadingPurpose === "LOGO" ? (
                 <Loader2 size={15} className="animate-spin" />
@@ -1052,18 +1340,32 @@ function BannersAndSettingsForm({
             <span className={styles.fieldLabel}>
               Gambar SMO / Share Link (1200×630)
             </span>
-            <img
-              src={ogImageUrl}
-              alt="Preview Share Media Sosial (SMO)"
+            <div
+              className={adminStyles.mediaPreviewWrap}
               style={{
                 width: "100%",
                 maxWidth: 280,
-                aspectRatio: "1200 / 630",
-                objectFit: "cover",
                 borderRadius: 12,
                 border: "1px solid var(--border-medium)",
               }}
-            />
+            >
+              <img
+                src={ogImageUrl}
+                alt="Preview Share Media Sosial (SMO)"
+                style={{
+                  width: "100%",
+                  aspectRatio: "1200 / 630",
+                  objectFit: "cover",
+                  display: "block",
+                }}
+              />
+              {uploadingPurpose === "OG_IMAGE" && (
+                <div className={adminStyles.mediaUploadOverlay}>
+                  <Loader2 size={22} className="animate-spin" />
+                  <span>Mengunggah SMO...</span>
+                </div>
+              )}
+            </div>
             <span
               className={isCloudinaryOg ? styles.badgeGreen : styles.badgeAmber}
               style={{ fontSize: 11 }}
@@ -1082,7 +1384,11 @@ function BannersAndSettingsForm({
             </p>
             <label
               className={styles.btnSecondary}
-              style={{ maxWidth: 260, cursor: "pointer" }}
+              style={{
+                maxWidth: 260,
+                cursor: uploadingPurpose !== null ? "not-allowed" : "pointer",
+                opacity: uploadingPurpose !== null ? 0.7 : 1,
+              }}
             >
               {uploadingPurpose === "OG_IMAGE" ? (
                 <Loader2 size={15} className="animate-spin" />
@@ -1111,11 +1417,19 @@ function BannersAndSettingsForm({
         {/* Active Static QRIS Card */}
         <div className={styles.qrisBox}>
           <span className={styles.fieldLabel}>Gambar QRIS Statis Aktif</span>
-          <img
-            src={qrisImageUrl}
-            alt={`QRIS Statis ${qrisMerchantName}`}
-            className={styles.qrisImage}
-          />
+          <div className={adminStyles.mediaPreviewWrap} style={{ borderRadius: 14 }}>
+            <img
+              src={qrisImageUrl}
+              alt={`QRIS Statis ${qrisMerchantName}`}
+              className={styles.qrisImage}
+            />
+            {uploadingPurpose === "QRIS_STATIC" && (
+              <div className={adminStyles.mediaUploadOverlay}>
+                <Loader2 size={24} className="animate-spin" />
+                <span>Mengunggah &amp; Menyimpan QRIS...</span>
+              </div>
+            )}
+          </div>
           <span
             className={isCloudinaryQris ? styles.badgeGreen : styles.badgeAmber}
             style={{ fontSize: 11.5 }}
@@ -1134,7 +1448,11 @@ function BannersAndSettingsForm({
           >
             <label
               className={styles.btnSecondary}
-              style={{ maxWidth: 260, cursor: "pointer" }}
+              style={{
+                maxWidth: 260,
+                cursor: uploadingPurpose !== null ? "not-allowed" : "pointer",
+                opacity: uploadingPurpose !== null ? 0.7 : 1,
+              }}
             >
               {uploadingPurpose === "QRIS_STATIC" ? (
                 <Loader2 size={15} className="animate-spin" />
@@ -1176,11 +1494,14 @@ function BannersAndSettingsForm({
           disabled={saving || uploadingPurpose !== null}
         >
           {saving ? (
-            <Loader2 size={15} className="animate-spin" />
+            <>
+              <Loader2 size={15} className="animate-spin" /> Menyimpan...
+            </>
           ) : (
-            <Save size={15} />
+            <>
+              <Save size={15} /> Simpan Pengaturan
+            </>
           )}
-          Simpan Pengaturan
         </button>
       </form>
 
@@ -1196,12 +1517,14 @@ function BannersAndSettingsForm({
           <div className={adminStyles.twoCol}>
             <input
               className={styles.input}
+              disabled={addingBanner}
               placeholder="Judul Banner"
               value={bTitle}
               onChange={(e) => setBTitle(e.target.value)}
             />
             <input
               className={styles.input}
+              disabled={addingBanner}
               placeholder="Badge (mis. SPECIAL OFFER)"
               value={bBadge}
               onChange={(e) => setBBadge(e.target.value)}
@@ -1209,18 +1532,40 @@ function BannersAndSettingsForm({
           </div>
           <input
             className={styles.input}
+            disabled={addingBanner}
             placeholder="Subjudul promo singkat"
             value={bSub}
             onChange={(e) => setBSub(e.target.value)}
           />
           <div className={adminStyles.actionRow}>
-            <label className={adminStyles.btnSm} style={{ cursor: "pointer" }}>
-              {uploadingPurpose === "BANNER" ? (
-                <Loader2 size={14} className="animate-spin" />
-              ) : (
-                <Upload size={14} />
+            <div className={adminStyles.mediaPreviewWrap} style={{ width: 64, height: 38, borderRadius: 8, flexShrink: 0 }}>
+              <img
+                src={bImg}
+                alt="Preview banner baru"
+                style={{ width: 64, height: 38, objectFit: "cover", display: "block" }}
+              />
+              {uploadingPurpose === "BANNER" && (
+                <div className={adminStyles.mediaUploadOverlay}>
+                  <Loader2 size={14} className="animate-spin" />
+                </div>
               )}
-              Upload Gambar Banner
+            </div>
+            <label
+              className={adminStyles.btnSm}
+              style={{
+                cursor: uploadingPurpose !== null ? "not-allowed" : "pointer",
+                opacity: uploadingPurpose !== null ? 0.7 : 1,
+              }}
+            >
+              {uploadingPurpose === "BANNER" ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" /> Mengunggah...
+                </>
+              ) : (
+                <>
+                  <Upload size={14} /> Upload Gambar Banner
+                </>
+              )}
               <input
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -1236,9 +1581,17 @@ function BannersAndSettingsForm({
             <button
               type="submit"
               className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
-              disabled={saving || uploadingPurpose !== null}
+              disabled={addingBanner || uploadingPurpose !== null}
             >
-              <Plus size={14} /> Tambah Banner
+              {addingBanner ? (
+                <>
+                  <Loader2 size={14} className="animate-spin" /> Menambahkan...
+                </>
+              ) : (
+                <>
+                  <Plus size={14} /> Tambah Banner
+                </>
+              )}
             </button>
           </div>
         </form>
@@ -1267,9 +1620,18 @@ function BannersAndSettingsForm({
                 type="button"
                 className={`${adminStyles.btnSm} ${adminStyles.btnSmDanger}`}
                 style={{ alignSelf: "flex-start" }}
+                disabled={deletingBannerId !== null}
                 onClick={() => deleteBanner(b.id)}
               >
-                <Trash2 size={13} /> Hapus Banner
+                {deletingBannerId === b.id ? (
+                  <>
+                    <Loader2 size={13} className="animate-spin" /> Menghapus...
+                  </>
+                ) : (
+                  <>
+                    <Trash2 size={13} /> Hapus Banner
+                  </>
+                )}
               </button>
             </div>
           ))}

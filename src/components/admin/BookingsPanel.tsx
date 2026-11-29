@@ -22,6 +22,7 @@ import {
 } from "@/lib/format";
 import { detectMediaKind } from "@/lib/media-utils";
 import type { BranchDTO, CustomerBookingDTO, RoomModeDTO } from "@/types/app";
+import { CardGridSkeleton } from "./AdminSkeletons";
 import adminStyles from "./admin.module.css";
 import styles from "@/components/customer/customer.module.css";
 
@@ -37,6 +38,7 @@ interface BookingsPanelProps {
   bookings: CustomerBookingDTO[];
   branches: BranchDTO[];
   categories: AdminCategoryCatalog[];
+  isLoading?: boolean;
   onRefresh: () => Promise<void>;
 }
 
@@ -44,6 +46,7 @@ export function BookingsPanel({
   bookings,
   branches,
   categories,
+  isLoading = false,
   onRefresh,
 }: BookingsPanelProps) {
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -53,7 +56,8 @@ export function BookingsPanel({
   const [inspectBooking, setInspectBooking] =
     useState<CustomerBookingDTO | null>(null);
   const [adminNote, setAdminNote] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Walk-in booking modal
   const [walkInOpen, setWalkInOpen] = useState(false);
@@ -84,21 +88,28 @@ export function BookingsPanel({
 
   const patchBooking = async (
     id: string,
-    payload: Record<string, unknown>
+    payload: Record<string, unknown>,
+    actionKey: string
   ) => {
-    setBusy(true);
+    setBusyAction(actionKey);
+    setActionError(null);
     try {
       const res = await fetch(`/api/admin/bookings/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      if (res.ok) {
-        await onRefresh();
-        setInspectBooking(null);
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setActionError(errData.error || "Gagal memperbarui status booking.");
+        return;
       }
+      await onRefresh();
+      setInspectBooking(null);
+    } catch {
+      setActionError("Terjadi kesalahan jaringan saat memproses booking.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
@@ -118,7 +129,7 @@ export function BookingsPanel({
 
   const handleCreateWalkIn = async () => {
     if (!branches[0] || !wiCategoryId || !wiModeId) return;
-    setBusy(true);
+    setBusyAction("walkin");
     setWiError(null);
     try {
       const res = await fetch("/api/admin/bookings", {
@@ -147,11 +158,12 @@ export function BookingsPanel({
     } catch {
       setWiError("Kesalahan jaringan.");
     } finally {
-      setBusy(false);
+      setBusyAction(null);
     }
   };
 
   const selectedWiCat = categories.find((c) => c.id === wiCategoryId);
+  const isAnyBusy = busyAction !== null;
 
   return (
     <div className={adminStyles.panel}>
@@ -166,11 +178,16 @@ export function BookingsPanel({
           type="button"
           id="btn-admin-walkin"
           className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
+          disabled={isLoading || categories.length === 0}
           onClick={openWalkIn}
         >
           <Plus size={15} /> Tambah Walk-In (Kasir)
         </button>
       </div>
+
+      {actionError && !inspectBooking && (
+        <div className={styles.warningBanner}>{actionError}</div>
+      )}
 
       <div className={adminStyles.filterRow}>
         <div style={{ position: "relative", flex: 1, minWidth: 200 }}>
@@ -209,7 +226,9 @@ export function BookingsPanel({
         </select>
       </div>
 
-      {filtered.length === 0 ? (
+      {isLoading ? (
+        <CardGridSkeleton count={4} />
+      ) : filtered.length === 0 ? (
         <div className={styles.emptySlotBox}>Tidak ada data booking yang cocok.</div>
       ) : (
         <div className={adminStyles.cardGrid}>
@@ -298,9 +317,11 @@ export function BookingsPanel({
                 <button
                   type="button"
                   className={`${adminStyles.btnSm} ${adminStyles.btnSmPrimary}`}
+                  disabled={isAnyBusy}
                   onClick={() => {
                     setInspectBooking(b);
                     setAdminNote(b.adminNote || "");
+                    setActionError(null);
                   }}
                 >
                   <Eye size={13} /> Detail &amp; Verifikasi
@@ -309,24 +330,48 @@ export function BookingsPanel({
                   <button
                     type="button"
                     className={`${adminStyles.btnSm} ${adminStyles.btnSmSuccess}`}
-                    disabled={busy}
+                    disabled={isAnyBusy}
                     onClick={() =>
-                      patchBooking(b.id, { bookingStatus: "CHECKED_IN" })
+                      patchBooking(
+                        b.id,
+                        { bookingStatus: "CHECKED_IN" },
+                        `checkin:${b.id}`
+                      )
                     }
                   >
-                    <Play size={13} /> Check-In
+                    {busyAction === `checkin:${b.id}` ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" /> Memproses...
+                      </>
+                    ) : (
+                      <>
+                        <Play size={13} /> Check-In
+                      </>
+                    )}
                   </button>
                 )}
                 {b.bookingStatus === "CHECKED_IN" && (
                   <button
                     type="button"
                     className={adminStyles.btnSm}
-                    disabled={busy}
+                    disabled={isAnyBusy}
                     onClick={() =>
-                      patchBooking(b.id, { bookingStatus: "COMPLETED" })
+                      patchBooking(
+                        b.id,
+                        { bookingStatus: "COMPLETED" },
+                        `complete:${b.id}`
+                      )
                     }
                   >
-                    <Flag size={13} /> Selesai
+                    {busyAction === `complete:${b.id}` ? (
+                      <>
+                        <Loader2 size={13} className="animate-spin" /> Memproses...
+                      </>
+                    ) : (
+                      <>
+                        <Flag size={13} /> Selesai
+                      </>
+                    )}
                   </button>
                 )}
               </div>
@@ -339,7 +384,9 @@ export function BookingsPanel({
       {inspectBooking && (
         <div
           className={styles.modalBackdrop}
-          onClick={() => setInspectBooking(null)}
+          onClick={() => {
+            if (!isAnyBusy) setInspectBooking(null);
+          }}
           role="dialog"
           aria-modal="true"
         >
@@ -354,6 +401,7 @@ export function BookingsPanel({
                 type="button"
                 className={styles.iconBtn}
                 style={{ width: 32, height: 32 }}
+                disabled={isAnyBusy}
                 onClick={() => setInspectBooking(null)}
               >
                 <X size={16} />
@@ -497,31 +545,49 @@ export function BookingsPanel({
                 <label className={styles.fieldLabel}>Catatan Admin (Opsional)</label>
                 <input
                   className={styles.input}
+                  disabled={isAnyBusy}
                   placeholder="Misal: Pembayaran & bukti follow IG valid"
                   value={adminNote}
                   onChange={(e) => setAdminNote(e.target.value)}
                 />
               </div>
 
+              {actionError && (
+                <div className={styles.warningBanner}>{actionError}</div>
+              )}
+
               <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                 <button
                   type="button"
                   className={styles.btnPrimary}
-                  disabled={busy}
+                  disabled={isAnyBusy}
                   onClick={() =>
-                    patchBooking(inspectBooking.id, {
-                      paymentStatus: "PAID",
-                      bookingStatus: "CONFIRMED",
-                      promoVerificationStatus:
-                        inspectBooking.promoVerificationStatus === "PENDING_REVIEW"
-                          ? "APPROVED"
-                          : inspectBooking.promoVerificationStatus,
-                      adminNote,
-                    })
+                    patchBooking(
+                      inspectBooking.id,
+                      {
+                        paymentStatus: "PAID",
+                        bookingStatus: "CONFIRMED",
+                        promoVerificationStatus:
+                          inspectBooking.promoVerificationStatus === "PENDING_REVIEW"
+                            ? "APPROVED"
+                            : inspectBooking.promoVerificationStatus,
+                        adminNote,
+                      },
+                      "approve"
+                    )
                   }
                 >
-                  <CheckCircle2 size={16} />
-                  Terima Pembayaran &amp; Konfirmasi Booking
+                  {busyAction === "approve" ? (
+                    <>
+                      <Loader2 size={16} className="animate-spin" />
+                      Memverifikasi &amp; Mengonfirmasi...
+                    </>
+                  ) : (
+                    <>
+                      <CheckCircle2 size={16} />
+                      Terima Pembayaran &amp; Konfirmasi Booking
+                    </>
+                  )}
                 </button>
 
                 {inspectBooking.promoVerificationStatus === "PENDING_REVIEW" && (
@@ -529,18 +595,29 @@ export function BookingsPanel({
                     type="button"
                     className={`${adminStyles.btnSm} ${adminStyles.btnSmAmber}`}
                     style={{ justifyContent: "center", minHeight: 42 }}
-                    disabled={busy}
+                    disabled={isAnyBusy}
                     onClick={() =>
-                      patchBooking(inspectBooking.id, {
-                        promoVerificationStatus: "REJECTED",
-                        revertDiscount: true,
-                        adminNote:
-                          adminNote ||
-                          "Bukti follow IG/TikTok/Story belum lengkap, diskon dibatalkan.",
-                      })
+                      patchBooking(
+                        inspectBooking.id,
+                        {
+                          promoVerificationStatus: "REJECTED",
+                          revertDiscount: true,
+                          adminNote:
+                            adminNote ||
+                            "Bukti follow IG/TikTok/Story belum lengkap, diskon dibatalkan.",
+                        },
+                        "reject-promo"
+                      )
                     }
                   >
-                    Tolak Bukti Promo &amp; Kembalikan Harga Normal
+                    {busyAction === "reject-promo" ? (
+                      <>
+                        <Loader2 size={14} className="animate-spin" />
+                        Memproses Penolakan Promo...
+                      </>
+                    ) : (
+                      "Tolak Bukti Promo & Kembalikan Harga Normal"
+                    )}
                   </button>
                 )}
 
@@ -548,29 +625,51 @@ export function BookingsPanel({
                   <button
                     type="button"
                     className={styles.btnSecondary}
-                    disabled={busy}
+                    disabled={isAnyBusy}
                     onClick={() =>
-                      patchBooking(inspectBooking.id, {
-                        paymentStatus: "REJECTED",
-                        adminNote:
-                          adminNote || "Bukti pembayaran tidak terbaca / belum masuk.",
-                      })
+                      patchBooking(
+                        inspectBooking.id,
+                        {
+                          paymentStatus: "REJECTED",
+                          adminNote:
+                            adminNote || "Bukti pembayaran tidak terbaca / belum masuk.",
+                        },
+                        "reject-payment"
+                      )
                     }
                   >
-                    Tolak Bukti Bayar
+                    {busyAction === "reject-payment" ? (
+                      <>
+                        <Loader2 size={15} className="animate-spin" /> Memproses...
+                      </>
+                    ) : (
+                      "Tolak Bukti Bayar"
+                    )}
                   </button>
                   <button
                     type="button"
                     className={styles.btnDangerOutline}
-                    disabled={busy}
+                    disabled={isAnyBusy}
                     onClick={() =>
-                      patchBooking(inspectBooking.id, {
-                        bookingStatus: "CANCELLED",
-                        adminNote: adminNote || "Dibatalkan oleh admin.",
-                      })
+                      patchBooking(
+                        inspectBooking.id,
+                        {
+                          bookingStatus: "CANCELLED",
+                          adminNote: adminNote || "Dibatalkan oleh admin.",
+                        },
+                        "cancel"
+                      )
                     }
                   >
-                    <XCircle size={15} /> Batalkan Booking
+                    {busyAction === "cancel" ? (
+                      <>
+                        <Loader2 size={15} className="animate-spin" /> Membatalkan...
+                      </>
+                    ) : (
+                      <>
+                        <XCircle size={15} /> Batalkan Booking
+                      </>
+                    )}
                   </button>
                 </div>
               </div>
@@ -583,7 +682,9 @@ export function BookingsPanel({
       {walkInOpen && (
         <div
           className={styles.modalBackdrop}
-          onClick={() => setWalkInOpen(false)}
+          onClick={() => {
+            if (!isAnyBusy) setWalkInOpen(false);
+          }}
           role="dialog"
           aria-modal="true"
         >
@@ -597,6 +698,7 @@ export function BookingsPanel({
                 type="button"
                 className={styles.iconBtn}
                 style={{ width: 32, height: 32 }}
+                disabled={isAnyBusy}
                 onClick={() => setWalkInOpen(false)}
               >
                 <X size={16} />
@@ -607,6 +709,7 @@ export function BookingsPanel({
                 <label className={styles.fieldLabel}>Kategori Ruangan</label>
                 <select
                   className={styles.input}
+                  disabled={isAnyBusy}
                   value={wiCategoryId}
                   onChange={(e) => {
                     const nextCatId = e.target.value;
@@ -627,6 +730,7 @@ export function BookingsPanel({
                 <label className={styles.fieldLabel}>Mode / Paket Harga</label>
                 <select
                   className={styles.input}
+                  disabled={isAnyBusy}
                   value={wiModeId}
                   onChange={(e) => setWiModeId(e.target.value)}
                 >
@@ -643,6 +747,7 @@ export function BookingsPanel({
                 <input
                   type="date"
                   className={styles.input}
+                  disabled={isAnyBusy}
                   value={wiDate}
                   onChange={(e) => setWiDate(e.target.value)}
                 />
@@ -653,6 +758,7 @@ export function BookingsPanel({
                   <label className={styles.fieldLabel}>Jam Mulai</label>
                   <select
                     className={styles.input}
+                    disabled={isAnyBusy}
                     value={wiStart}
                     onChange={(e) => setWiStart(e.target.value)}
                   >
@@ -667,6 +773,7 @@ export function BookingsPanel({
                   <label className={styles.fieldLabel}>Jam Selesai</label>
                   <select
                     className={styles.input}
+                    disabled={isAnyBusy}
                     value={wiEnd}
                     onChange={(e) => setWiEnd(e.target.value)}
                   >
@@ -684,6 +791,7 @@ export function BookingsPanel({
                   <label className={styles.fieldLabel}>Nama Pelanggan</label>
                   <input
                     className={styles.input}
+                    disabled={isAnyBusy}
                     placeholder="Nama pelanggan"
                     value={wiName}
                     onChange={(e) => setWiName(e.target.value)}
@@ -693,6 +801,7 @@ export function BookingsPanel({
                   <label className={styles.fieldLabel}>No. WhatsApp</label>
                   <input
                     className={styles.input}
+                    disabled={isAnyBusy}
                     value={wiPhone}
                     onChange={(e) => setWiPhone(e.target.value)}
                   />
@@ -703,6 +812,7 @@ export function BookingsPanel({
                 <label className={styles.fieldLabel}>Status Pembayaran</label>
                 <select
                   className={styles.input}
+                  disabled={isAnyBusy}
                   value={wiPayStatus}
                   onChange={(e) =>
                     setWiPayStatus(e.target.value as "PAID" | "UNPAID")
@@ -719,11 +829,14 @@ export function BookingsPanel({
               <button
                 type="button"
                 className={styles.btnPrimary}
-                disabled={busy}
+                disabled={isAnyBusy}
                 onClick={handleCreateWalkIn}
               >
-                {busy ? (
-                  <Loader2 size={15} className="animate-spin" />
+                {busyAction === "walkin" ? (
+                  <>
+                    <Loader2 size={15} className="animate-spin" />
+                    Menyimpan Walk-In...
+                  </>
                 ) : (
                   "Simpan Walk-In Booking"
                 )}

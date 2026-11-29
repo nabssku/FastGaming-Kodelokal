@@ -402,3 +402,94 @@
   border: 1px solid var(--border-medium);
   background: #070b14;
 }
+
+.btnSm:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* Loading States & Shimmer Skeletons */
+@keyframes adminShimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(30, 41, 59, 0.55) 25%,
+    rgba(56, 189, 248, 0.14) 50%,
+    rgba(30, 41, 59, 0.55) 75%
+  );
+  background-size: 200% 100%;
+  animation: adminShimmer 1.45s ease-in-out infinite;
+  border-radius: 8px;
+}
+
+.skeletonLine {
+  height: 14px;
+  width: 100%;
+}
+
+.skeletonLineSm {
+  height: 11px;
+  width: 60%;
+}
+
+.skeletonLineLg {
+  height: 24px;
+  width: 48%;
+}
+
+.skeletonBtn {
+  height: 36px;
+  width: 110px;
+  border-radius: 9px;
+}
+
+.refreshBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(14, 165, 233, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+  font-size: 12.5px;
+  font-weight: 700;
+  align-self: flex-start;
+}
+
+.mediaPreviewWrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.mediaUploadOverlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 11, 20, 0.78);
+  backdrop-filter: blur(3px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  color: #7dd3fc;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 8px;
+  text-align: center;
+}
+

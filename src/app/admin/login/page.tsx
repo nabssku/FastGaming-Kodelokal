@@ -100,6 +100,7 @@ export default function AdminLoginPage() {
               type="email"
               required
               autoComplete="email"
+              disabled={loading}
               className={styles.input}
               placeholder="admin@fastgaming.id"
               value={email}
@@ -117,6 +118,7 @@ export default function AdminLoginPage() {
               type="password"
               required
               autoComplete="current-password"
+              disabled={loading}
               className={styles.input}
               placeholder="Masukkan password admin"
               value={password}
